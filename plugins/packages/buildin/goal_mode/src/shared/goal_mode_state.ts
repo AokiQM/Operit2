@@ -1,6 +1,23 @@
 export type GoalStatus = "active" | "paused" | "completed";
 export type GoalRuntime = "main" | "floating";
 
+/**
+ * How the goal supervises the conversation.
+ *
+ * - `normal` — the stock behaviour: the objective is injected into the system
+ *   prompt, and after every assistant reply a second model call reviews whether
+ *   the goal is done and auto-sends a follow-up when it is not.
+ * - `auto`   — the hands-free behaviour: the objective is still injected, but
+ *   instead of a review call the host directly re-prompts the assistant to keep
+ *   going until the goal is explicitly completed. No verdict, no reviewer turn.
+ */
+export type GoalMode = "normal" | "auto";
+
+/** Checks whether a value identifies one supported supervision mode. */
+export function isGoalMode(value: unknown): value is GoalMode {
+  return value === "normal" || value === "auto";
+}
+
 /** Checks whether a value identifies one supported chat runtime surface. */
 export function isGoalRuntime(value: unknown): value is GoalRuntime {
   return value === "main" || value === "floating";
@@ -9,12 +26,15 @@ export function isGoalRuntime(value: unknown): value is GoalRuntime {
 export type GoalRecord = {
   objective: string;
   status: GoalStatus;
+  mode: GoalMode;
   updatedAt: number;
   startedAt: number;
   pausedAt?: number;
   pausedDurationMs: number;
   completedAt?: number;
   lastReviewedMessageTimestamp?: number;
+  /** Number of automatic continuation turns already sent for this goal. */
+  autoTurns: number;
 };
 
 export type GoalTrackedChatView = {
@@ -33,12 +53,14 @@ function cloneGoal(goal: GoalRecord): GoalRecord {
   return {
     objective: goal.objective,
     status: goal.status,
+    mode: goal.mode,
     updatedAt: goal.updatedAt,
     startedAt: goal.startedAt,
     pausedAt: goal.pausedAt,
     pausedDurationMs: goal.pausedDurationMs,
     completedAt: goal.completedAt,
     lastReviewedMessageTimestamp: goal.lastReviewedMessageTimestamp,
+    autoTurns: goal.autoTurns,
   };
 }
 
@@ -60,16 +82,40 @@ export function readGoal(chatId: string): GoalRecord | null {
 }
 
 /** Stores one active goal for a chat. */
-export function setGoal(chatId: string, objective: string): GoalRecord {
+export function setGoal(chatId: string, objective: string, mode: GoalMode = "normal"): GoalRecord {
   const now = Date.now();
   const goal: GoalRecord = {
     objective,
     status: "active",
+    mode,
     updatedAt: now,
     startedAt: now,
     pausedDurationMs: 0,
+    autoTurns: 0,
   };
   goalsByChatId[chatId] = goal;
+  return cloneGoal(goal);
+}
+
+/** Switches the supervision mode of an existing goal without touching its clock. */
+export function setGoalMode(chatId: string, mode: GoalMode): GoalRecord | null {
+  const goal = goalsByChatId[chatId];
+  if (!goal) {
+    return null;
+  }
+  goal.mode = mode;
+  goal.updatedAt = Date.now();
+  return cloneGoal(goal);
+}
+
+/** Counts one automatic continuation turn so a runaway goal can be detected. */
+export function recordGoalAutoTurn(chatId: string): GoalRecord | null {
+  const goal = goalsByChatId[chatId];
+  if (!goal) {
+    return null;
+  }
+  goal.autoTurns += 1;
+  goal.updatedAt = Date.now();
   return cloneGoal(goal);
 }
 
