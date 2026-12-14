@@ -214,6 +214,17 @@ jobs:
           path: tools/release/work/android-v8
           key: ${{ runner.os }}-${{ runner.arch }}-android-v8-${{ hashFiles('tools/build_scripts/prepare_android_v8.py', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
 
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: operit-gradle-${{ runner.os }}-v1
+          restore-keys: |
+            operit-gradle-${{ runner.os }}-
+
       - name: Restore cargo cache
         id: cargo-cache
         uses: actions/cache/restore@v4
@@ -276,3 +287,13 @@ jobs:
             ~/.cargo/git
             apps/flutter/native/operit-flutter-bridge/target
           key: operit-cargo-${{ runner.os }}-v1
+
+      - name: Save Gradle cache
+        if: always() && !cancelled() && steps.gradle-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: operit-gradle-${{ runner.os }}-v1
