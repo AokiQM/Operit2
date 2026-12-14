@@ -137,7 +137,7 @@ jobs:
           if (Test-Path $localProps) {
             $line = Get-Content $localProps | Where-Object { $_ -match "^sdk\.dir=" } | Select-Object -First 1
             if ($line -and $line.Length -gt 8) {
-              $sdk = $line.Substring(8).Trim().Replace("\\", "\").Replace("\:", ":")
+              $sdk = $line.Substring(8).Trim().Trim('"').Replace('\\','\').Replace('\:',':')
               if ((Test-Path $sdk) -and ($sdkRoots -notcontains $sdk)) { $sdkRoots += $sdk }
             }
           }
