@@ -745,7 +745,10 @@ fn scriptRequestStepTask(
 fn javaScriptExecutionErrorFromHost(error: HostError) -> JsExecutionError {
     match error.kind {
         HostErrorKind::Timeout => JsExecutionError::timeout(error.message),
-        HostErrorKind::General | HostErrorKind::NotFound | HostErrorKind::PermissionDenied => JsExecutionError::worker_unavailable(error.message),
+        HostErrorKind::General
+        | HostErrorKind::NotFound
+        | HostErrorKind::PermissionDenied
+        | HostErrorKind::Unavailable => JsExecutionError::worker_unavailable(error.message),
     }
 }
 
