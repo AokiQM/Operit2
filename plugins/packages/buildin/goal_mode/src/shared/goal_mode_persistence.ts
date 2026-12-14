@@ -43,7 +43,12 @@ function parsePersistedGoal(parsed: unknown): GoalRecord {
       throw new Error("Persisted goal has an invalid timestamp: " + field);
     }
   }
-  return value as GoalRecord;
+  // Records written before the mode field existed default to the stock
+  // supervision behaviour so an upgrade never changes user-visible results.
+  const record = value as Record<string, unknown>;
+  if (record.mode !== "normal" && record.mode !== "auto") record.mode = "normal";
+  if (typeof record.autoTurns !== "number" || record.autoTurns < 0) record.autoTurns = 0;
+  return record as GoalRecord;
 }
 
 /** Reads the current chat goal and clears memory when its durable record was deleted. */
@@ -57,7 +62,7 @@ export async function readPersistedGoal(chatId: string): Promise<GoalRecord | nu
 export async function writePersistedGoal(chatId: string, goal: GoalRecord): Promise<GoalRecord> {
   const value: Record<string, Storage.Value> = {
     objective: goal.objective, status: goal.status, mode: goal.mode, updatedAt: goal.updatedAt,
-    startedAt: goal.startedAt, pausedDurationMs: goal.pausedDurationMs,
+    startedAt: goal.startedAt, pausedDurationMs: goal.pausedDurationMs, autoTurns: goal.autoTurns,
   };
   if (goal.pausedAt !== undefined) value.pausedAt = goal.pausedAt;
   if (goal.completedAt !== undefined) value.completedAt = goal.completedAt;
