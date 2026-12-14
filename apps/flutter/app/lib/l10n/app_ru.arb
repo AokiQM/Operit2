@@ -3074,6 +3074,14 @@
   "peerQrScanAgain": "Сканирование другого кода",
   "peerQrMethodsHint": "Вы также можете сканировать QR-код, чтобы подключиться и присоединиться к Пространству другого устройства.",
   "toolParametersLabel": "Параметры",
+  "turnChangesTitle": "Изменения кода за ход ({count} файл.)",
+  "@turnChangesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "toolResultLabel": "Результат",
   "toolDetailsPending": "Ожидание сведений об инструменте",
   "toolDetailsUnavailable": "Сведения об инструменте временно недоступны",
