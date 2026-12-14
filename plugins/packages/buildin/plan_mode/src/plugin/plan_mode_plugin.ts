@@ -268,25 +268,25 @@ async function handleIsPlanStartedIpc(request: PlanImplementationRequest): Promi
  */
 export async function onToolCallIntercept(
   event: ToolPkg.ToolLifecycleHookEvent
-): Promise<ToolPkg.ToolLifecycleHookObjectResult | null> {
+): Promise<ToolPkg.ToolLifecycleHookReturn> {
   try {
     if (event.eventName !== "tool_call_intercept") {
-      return null;
+      return undefined;
     }
     const payload = event.eventPayload;
     const toolName = payload.toolName;
     const chatId = payload.runtimeContext?.chatId ?? undefined;
     if (chatId === undefined || typeof toolName !== "string" || toolName === "") {
-      return null;
+      return undefined;
     }
     if (!(await PlanModeShared.isEnabled(chatId))) {
-      return null;
+      return undefined;
     }
     if (toolName.endsWith(":get_plan") || toolName.endsWith(":complete_plan")) {
-      return null;
+      return undefined;
     }
     if (isPlanModeSafeToolName(toolName)) {
-      return null;
+      return undefined;
     }
     const reason = planModeBlockReason(toolName, detectUseEnglish());
     logPlanModeVerbose("onToolCallIntercept.block", { chatId, toolName });
