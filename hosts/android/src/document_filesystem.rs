@@ -1,13 +1,13 @@
 use operit_host_api::{HostError, HostResult};
 use serde_json::Value;
 
-/// Selects the document adapter only when the owning runtime has registered resource mounts.
+/// REKINDLE: disabled unconditionally. Every document-mount code path (chroot bypass args,
+/// system-shell proot args, Kotlin setenv) funnels through this endpoint, and the bundled
+/// PRoot binary does not implement `--operit-document-fs`. Returning None keeps terminals
+/// on the plain `/sdcard` bind mount and makes an incompatible binary unreachable.
 pub(crate) fn terminalBridgeEndpoint() -> HostResult<Option<String>> {
-    match std::env::var("OPERIT_ANDROID_DOCUMENT_BRIDGE") {
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Ok(endpoint) if !endpoint.is_empty() && endpoint.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') => Ok(Some(endpoint)),
-        _ => Err(HostError::new("Android document bridge endpoint is invalid")),
-    }
+    Ok(None)
+}
 }
 
 /// Executes resource operations on the Java host already owned by this runtime.
