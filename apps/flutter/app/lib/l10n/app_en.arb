@@ -3091,6 +3091,14 @@
   "peerQrScanAgain": "Scan another code",
   "peerQrMethodsHint": "You can also scan a QR code to connect and join the other device’s Space.",
   "toolParametersLabel": "Parameters",
+  "turnChangesTitle": "{count, plural, =1{Code changed this turn (1 file)} other{Code changed this turn ({count} files)}}",
+  "@turnChangesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "toolResultLabel": "Result",
   "toolDetailsPending": "Waiting for tool details",
   "toolDetailsUnavailable": "Tool details temporarily unavailable",
