@@ -2964,6 +2964,14 @@
   "peerQrScanAgain": "重新扫码",
   "peerQrMethodsHint": "也可以扫码连接并加入对方空间。",
   "toolParametersLabel": "参数",
+  "turnChangesTitle": "本轮代码改动（{count} 个文件）",
+  "@turnChangesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "toolResultLabel": "执行结果",
   "toolDetailsPending": "正在等待工具详情",
   "toolDetailsUnavailable": "工具详情暂不可用",
