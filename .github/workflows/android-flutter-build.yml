@@ -208,6 +208,13 @@ jobs:
           path: tools/release/work/android-v8
           key: ${{ runner.os }}-${{ runner.arch }}-android-v8-${{ hashFiles('tools/build_scripts/prepare_android_v8.py', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/flutter/native/operit-flutter-bridge -> target
+          key: android-arm64-${{ hashFiles('apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+
       - name: Build and package Android app
         shell: pwsh
         run: |
