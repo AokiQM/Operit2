@@ -73,6 +73,7 @@ jobs:
       RUSTFLAGS: -Awarnings
       RUST_TOOLCHAIN_VERSION: 1.95.0
       FVM_VERSION: 4.3.0
+      CACHE_ON_FAILURE: "true"
 
     steps:
       - name: Checkout
