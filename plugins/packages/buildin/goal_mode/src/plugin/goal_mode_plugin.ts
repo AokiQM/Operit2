@@ -94,7 +94,7 @@ async function applyGoalReviewDecision(chatId: string, review: GoalReviewResult)
   const message = review.decision === "incomplete"
     ? `请继续完成当前 Goal。复核结果：${review.reason}\n仍缺少：${review.missing}`
     : "请重新对照当前 Goal，逐项检查你刚才的结果是否真正完成目标。只补充实际缺失内容，并在最后明确说明仍未完成的部分。";
-  void Tools.Chat.sendMessage({ kind: "submit", chatId, runtime: "main", input: { text: message, attachments: [], replyToMessageTimestamp: null }, turn: { kind: "execute", hideUserMessage: true }, notifyReply: false }).catch((error) => {
+  void Tools.Chat.sendMessage({ kind: "submit" as const, chatId, runtime: "main", input: { text: message, attachments: [], replyToMessageTimestamp: null }, turn: { kind: "execute" as const, hideUserMessage: true }, notifyReply: false }).catch((error) => {
     void Tools.System.toast(`Goal follow-up failed: ${error instanceof Error ? error.message : String(error)}`);
   });
 }
@@ -120,11 +120,11 @@ async function continueGoalWithoutReview(chatId: string, goal: GoalRecord): Prom
   // drifted, and never spend tokens talking about the goal itself.
   const message = "偏了吗？没有就继续直到目标完成为止别废话一次性做完";
   void Tools.Chat.sendMessage({
-    kind: "submit",
+    kind: "submit" as const,
     chatId,
-    runtime: "main" as ToolPkg.Runtime,
+    runtime: "main" as const,
     input: { text: message, attachments: [], replyToMessageTimestamp: null },
-    turn: { kind: "execute", hideUserMessage: true },
+    turn: { kind: "execute" as const, hideUserMessage: true },
   }).catch((error) => {
     void Tools.System.toast("Goal follow-up failed: " + (error instanceof Error ? error.message : String(error)));
   });
