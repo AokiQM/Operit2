@@ -14,6 +14,7 @@ import '../../../../common/markdown/StreamMarkdownRendererState.dart';
 import '../../../../common/markdown/MarkdownSelectionArea.dart';
 import 'CustomXmlRenderer.dart';
 import 'ToolDisplayComponents.dart';
+import 'TurnChangesPanel.dart';
 
 typedef _PartView = ({
   core_proxy.MessagePart part,
@@ -610,6 +611,19 @@ class _StreamingStructuredMessageRendererState
         ),
       ),
     ];
+    final turnChanges = _collectTurnChanges();
+    if (turnChanges.isNotEmpty) {
+      grouped.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 2, left: 8, right: 8),
+          child: TurnChangesPanel(
+            key: const ValueKey('turn-changes-panel'),
+            changes: turnChanges,
+            textColor: widget.textColor,
+          ),
+        ),
+      );
+    }
     if (_error != null) {
       grouped.add(
         Text(
@@ -623,6 +637,41 @@ class _StreamingStructuredMessageRendererState
       mainAxisSize: MainAxisSize.min,
       children: grouped,
     );
+  }
+
+  /// Collects every file actually mutated during this reply.
+  ///
+  /// The list is derived from tool results, so it still describes the turn
+  /// after the thinking panel collapses.
+  List<TurnFileChange> _collectTurnChanges() {
+    final changes = <TurnFileChange>[];
+    final seen = <String>{};
+    for (final view in _presentations) {
+      final result = view.result;
+      if (result == null) continue;
+      if (!_toolResultSuccess(result)) continue;
+      final data = decodeToolMetadata(result.attributes['result_data']);
+      final operation = data?['operation'];
+      final diff = data?['diffContent'];
+      if (operation is! Map) continue;
+      final path = operation['path'];
+      if (path is! String || path.isEmpty) continue;
+      if (diff is! String || diff.isEmpty) continue;
+      if (!seen.add(path)) continue;
+      changes.add(
+        TurnFileChange(
+          path: path,
+          diffContent: diff,
+          action: operation['operation'] is String
+              ? operation['operation'] as String
+              : '',
+          details: operation['details'] is String
+              ? operation['details'] as String
+              : '',
+        ),
+      );
+    }
+    return changes;
   }
 }
 
