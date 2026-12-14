@@ -259,7 +259,7 @@ jobs:
           retention-days: 14
 
       - name: Save cargo cache
-        if: always() && steps.cargo-cache.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && steps.cargo-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
