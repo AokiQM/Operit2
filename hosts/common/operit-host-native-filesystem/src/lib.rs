@@ -5,11 +5,23 @@ pub use bundled_resources::{ArchiveBundledResourceHost, DirectoryBundledResource
 pub use grep::grepCode;
 
 /// REKINDLE: recognises I/O errors produced by a dead mountpoint.
+/// Uses portable ErrorKind matching first; the raw errno check is Unix-only so this
+/// crate still compiles for Windows hosts where `libc::ENOTCONN` does not exist.
 fn isUnavailableIo(error: &std::io::Error) -> bool {
-    matches!(
+    if matches!(
         error.kind(),
         std::io::ErrorKind::NotConnected | std::io::ErrorKind::TimedOut | std::io::ErrorKind::BrokenPipe
-    ) || matches!(error.raw_os_error(), Some(libc::ENOTCONN) | Some(libc::ENODEV))
+    ) {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        // ENOTCONN (107) / ENODEV (19): dead FUSE mountpoint on Android/Linux.
+        if matches!(error.raw_os_error(), Some(e) if e == libc::ENOTCONN || e == libc::ENODEV) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Preserves walker I/O error kinds for the shared file scan policy.
