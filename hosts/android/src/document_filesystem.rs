@@ -8,7 +8,6 @@ use serde_json::Value;
 pub(crate) fn terminalBridgeEndpoint() -> HostResult<Option<String>> {
     Ok(None)
 }
-}
 
 /// Executes resource operations on the Java host already owned by this runtime.
 /// JVM exceptions are cleared on error so they cannot poison the worker thread.
