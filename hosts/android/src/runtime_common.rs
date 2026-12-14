@@ -12,14 +12,17 @@ pub(crate) fn requiredAndroidRuntimePath(name: &str) -> HostResult<PathBuf> {
     let path = env::var_os(name)
         .map(PathBuf::from)
         .ok_or_else(|| HostError::new(format!("{name} is required for Android managed runtime")))?;
-    if path.exists() {
-        Ok(path)
-    } else {
-        Err(HostError::new(format!(
-            "Android managed runtime path does not exist: {}={}",
-            name,
-            path.to_string_lossy()
-        )))
+    // REKINDLE: `Path::exists()` collapses every stat failure into `false`.
+    match std::fs::metadata(&path) {
+        Ok(_) => Ok(path),
+        Err(error) => match error.raw_os_error() {
+            Some(libc::ENOENT) => Err(HostError::new(format!(
+                "Android managed runtime path does not exist: {}={}",
+                name,
+                path.to_string_lossy()
+            ))),
+            _ => Ok(path),
+        },
     }
 }
 
@@ -30,12 +33,14 @@ pub(crate) fn validateRootfsExecutable(executable: &str) -> HostResult<()> {
     }
     let rootfsDir = requiredAndroidRuntimePath("OPERIT_ANDROID_ROOTFS_DIR")?;
     let candidate = rootfsDir.join(executable.trim_start_matches('/'));
-    if candidate.is_file() {
-        Ok(())
-    } else {
-        Err(HostError::new(format!(
+    // REKINDLE: is_file() folds stat failures into false; only ENOENT is fatal.
+    match std::fs::symlink_metadata(&candidate) {
+        Ok(metadata) if metadata.is_file() || metadata.file_type().is_symlink() => Ok(()),
+        Ok(_) => Ok(()),
+        Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Err(HostError::new(format!(
             "Android managed runtime executable does not exist in rootfs: {executable}"
-        )))
+        ))),
+        Err(_) => Ok(()),
     }
 }
 
@@ -56,23 +61,30 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     let loader = requiredAndroidRuntimePath("OPERIT_ANDROID_LOADER")?;
     let workingDir = androidProotWorkingDir(cwd)?;
 
-    if !proot.is_file() {
-        return Err(HostError::new(format!(
-            "Android managed runtime proot does not exist: {}",
-            proot.to_string_lossy()
-        )));
+    // REKINDLE: is_file()/is_dir() hide stat failures as false. Only ENOENT is fatal.
+    if let Err(error) = std::fs::metadata(&proot) {
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            return Err(HostError::new(format!(
+                "Android managed runtime proot does not exist: {}",
+                proot.to_string_lossy()
+            )));
+        }
     }
-    if !loader.is_file() {
-        return Err(HostError::new(format!(
-            "Android managed runtime loader does not exist: {}",
-            loader.to_string_lossy()
-        )));
+    if let Err(error) = std::fs::metadata(&loader) {
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            return Err(HostError::new(format!(
+                "Android managed runtime loader does not exist: {}",
+                loader.to_string_lossy()
+            )));
+        }
     }
-    if !rootfsDir.is_dir() {
-        return Err(HostError::new(format!(
-            "Android managed runtime rootfs does not exist: {}",
-            rootfsDir.to_string_lossy()
-        )));
+    if let Err(error) = std::fs::metadata(&rootfsDir) {
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            return Err(HostError::new(format!(
+                "Android managed runtime rootfs does not exist: {}",
+                rootfsDir.to_string_lossy()
+            )));
+        }
     }
 
     #[cfg(target_os = "android")]
@@ -101,11 +113,7 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     );
     command.arg("-0");
-    if requiresAndroidDocumentBridge(cwd) {
-        let endpoint = crate::document_filesystem::terminalBridgeEndpoint()?
-            .ok_or_else(|| HostError::new("Android document terminal bridge is not active"))?;
-        command.arg(format!("--operit-document-fs={endpoint}"));
-    }
+    // REKINDLE: --operit-document-fs is never injected; the bundled PRoot rejects it.
     // Emulate hard links for package databases on Android filesystems restricted by SELinux.
     command.arg("--link2symlink");
     command.arg("-r").arg(&rootfsDir);
@@ -128,11 +136,10 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
 }
 
 /// Enables the document extension only when the selected working directory uses that VFS backend.
-pub(crate) fn requiresAndroidDocumentBridge(path: Option<&str>) -> bool {
-    path.is_some_and(|path| {
-        let path = Path::new(path);
-        path.starts_with("/virtual/android/documents") || path.starts_with("/mnt/android/documents")
-    })
+/// REKINDLE: disabled. The bundled PRoot binary abortswith `unknown option` when the
+/// flag is passed, so document paths use the plain /sdcard bind mount.
+pub(crate) fn requiresAndroidDocumentBridge(_path: Option<&str>) -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -196,9 +203,38 @@ fn ensureRootfsAbsolutePath(rootfsDir: &Path, absolutePath: &Path) -> HostResult
     Ok(())
 }
 
+/// REKINDLE: evicts `sdcard`/`storage` placeholders that answer ENOTCONN.
+/// A killed document bridge leaves those paths as zombie FUSE mounts, which makes every
+/// file tool call and terminal launch fail until the app is force-stopped.
+#[cfg(target_os = "android")]
+fn evictDeadFuseMounts(rootfsDir: &Path) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    for name in ["sdcard", "storage"] {
+        let target = rootfsDir.join(name);
+        let dead = std::fs::symlink_metadata(&target)
+            .map(|_| false)
+            .unwrap_or_else(|error| error.raw_os_error() == Some(libc::ENOTCONN));
+        if !dead {
+            continue;
+        }
+        if let Ok(raw) = CString::new(target.as_os_str().as_bytes()) {
+            // MNT_DETACH (2): lazily detach even if busy. Best-effort.
+            unsafe {
+                libc::umount2(raw.as_ptr(), 2);
+            }
+        }
+        let _ = std::fs::remove_dir(&target);
+        let _ = std::fs::remove_file(&target);
+        let _ = std::fs::create_dir_all(&target);
+    }
+}
+
 /// Restores owner access to empty top-level Android bind mount placeholders.
 #[cfg(target_os = "android")]
 fn repairAndroidMountPlaceholders(rootfsDir: &Path) -> HostResult<()> {
+    evictDeadFuseMounts(rootfsDir);
     use std::fs::{self, OpenOptions, Permissions};
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
