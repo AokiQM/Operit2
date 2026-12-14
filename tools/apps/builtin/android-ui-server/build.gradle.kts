@@ -8,7 +8,7 @@ android {
     namespace = "app.operit.uiserver"
     compileSdk = 35
     defaultConfig {
-        applicationId = "app.operit.uiserver"
+        applicationId = "app.operit.remix.uiserver"
         minSdk = 30
         targetSdk = 35
         versionCode = 1
