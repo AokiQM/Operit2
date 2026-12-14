@@ -6,7 +6,9 @@ use crate::{HostError, HostErrorKind, HostResult};
 pub fn isSkippable(error: &HostError) -> bool {
     matches!(
         error.kind,
-        HostErrorKind::PermissionDenied | HostErrorKind::NotFound
+        // REKINDLE: also isolate dead transports (zombie FUSE mountpoints). Without this a
+        // single ENOTCONN sibling emptied entire directory listings and searches.
+        HostErrorKind::PermissionDenied | HostErrorKind::NotFound | HostErrorKind::Unavailable
     )
 }
 
