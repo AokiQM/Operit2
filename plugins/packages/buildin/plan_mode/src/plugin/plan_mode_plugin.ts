@@ -36,11 +36,20 @@ import {
 import { onPlanaskXmlRender } from "./planask-xml-render-plugin.js";
 import { onPlantodoXmlRender } from "./plantodo-xml-render-plugin.js";
 import { filterPlanModeTools } from "../shared/plan_mode_tool_filter.js";
+import { isPlanModeSafeToolName, planModeBlockReason } from "../shared/plan_mode_guard.js";
 
 const PLAN_MODE_COMMAND_ID = "plan_mode_command";
 const PLAN_MODE_COMMAND_NAME = "plan";
+const TOOL_LIFECYCLE_HOOK_ID = "plan_mode_tool_guard";
 
 let planModeIpcRegistered = false;
+
+/** Detects English UI without depending on a host global being declared. */
+function detectUseEnglish(): boolean {
+  const scope = globalThis as unknown as { getLang?: () => string };
+  const lang = typeof scope.getLang === "function" ? scope.getLang() : "";
+  return typeof lang === "string" && lang.toLowerCase().startsWith("en");
+}
 
 /** Tests whether a prompt hook invocation belongs to chat composition. */
 function usesChatPrompt(
@@ -244,6 +253,50 @@ async function handleIsPlanStartedIpc(request: PlanImplementationRequest): Promi
       message: error instanceof Error ? error.message : "error",
     });
     return false;
+  }
+}
+
+
+/**
+ * Refuses side-effecting tool calls while the chat is planning.
+ *
+ * This is the authoritative guard. The tool-list filter only hides names from
+ * the model; a model that still calls a hidden tool, or one it remembers from
+ * history, used to reach the host unhindered. Intercept runs in the host
+ * pipeline before execution, so the block is real and not advisory. The policy
+ * is default-deny: anything not provably read-only is refused.
+ */
+export async function onToolCallIntercept(
+  event: ToolPkg.ToolLifecycleHookEvent
+): Promise<ToolPkg.ToolLifecycleHookObjectResult | null> {
+  try {
+    if (event.eventName !== "tool_call_intercept") {
+      return null;
+    }
+    const payload = event.eventPayload;
+    const toolName = payload.toolName;
+    const chatId = payload.runtimeContext?.chatId ?? undefined;
+    if (chatId === undefined || typeof toolName !== "string" || toolName === "") {
+      return null;
+    }
+    if (!(await PlanModeShared.isEnabled(chatId))) {
+      return null;
+    }
+    if (toolName.endsWith(":get_plan") || toolName.endsWith(":complete_plan")) {
+      return null;
+    }
+    if (isPlanModeSafeToolName(toolName)) {
+      return null;
+    }
+    const reason = planModeBlockReason(toolName, detectUseEnglish());
+    logPlanModeVerbose("onToolCallIntercept.block", { chatId, toolName });
+    return { action: "block", reason };
+  } catch (error) {
+    logPlanModeError("onToolCallIntercept.error", {
+      message: error instanceof Error ? error.message : "error",
+    });
+    // Fail closed: an interceptor error must not silently allow a write.
+    return { action: "block", reason: "计划模式守卫生效，拦截层异常，已拒绝本次工具调用。" };
   }
 }
 
@@ -516,6 +569,10 @@ export function registerToolPkg(): boolean {
   ToolPkg.registerPromptEstimateFinalizeHook({
     id: PROMPT_ESTIMATE_FINALIZE_HOOK_ID,
     function: onPromptEstimateFinalize,
+  });
+  ToolPkg.registerToolLifecycleHook({
+    id: TOOL_LIFECYCLE_HOOK_ID,
+    function: onToolCallIntercept,
   });
   ToolPkg.registerXmlRenderPlugin({
     id: XML_RENDER_HOOK_ID,
