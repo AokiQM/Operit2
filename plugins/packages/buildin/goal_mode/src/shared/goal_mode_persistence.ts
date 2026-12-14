@@ -56,7 +56,7 @@ export async function readPersistedGoal(chatId: string): Promise<GoalRecord | nu
 /** Saves a goal as plain structured data with absent optional properties omitted. */
 export async function writePersistedGoal(chatId: string, goal: GoalRecord): Promise<GoalRecord> {
   const value: Record<string, Storage.Value> = {
-    objective: goal.objective, status: goal.status, updatedAt: goal.updatedAt,
+    objective: goal.objective, status: goal.status, mode: goal.mode, updatedAt: goal.updatedAt,
     startedAt: goal.startedAt, pausedDurationMs: goal.pausedDurationMs,
   };
   if (goal.pausedAt !== undefined) value.pausedAt = goal.pausedAt;
