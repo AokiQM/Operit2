@@ -5,6 +5,7 @@ export {
   onPromptFinalize,
   onSystemPromptCompose,
   onToolPromptCompose,
+  onToolCallIntercept,
   registerToolPkg,
 } from "./plugin/plan_mode_plugin.js";
 export { onPlanaskXmlRender } from "./plugin/planask-xml-render-plugin.js";
