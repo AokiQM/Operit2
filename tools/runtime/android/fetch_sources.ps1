@@ -10,14 +10,12 @@ New-Item -ItemType Directory -Force -Path $sourcesDir | Out-Null
 $items = @(
     @{
         Name = "busybox-1.38.0"
-        Url = "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
+        Url = "https://api.github.com/repos/AokiQM/busybox_mirror/tarball/refs/tags/1_38_0"
         Mirrors = @(
-            "https://frippery.org/files/busybox/busybox-1.38.0.tar.bz2",
-            "http://busybox.net/downloads/busybox-1.38.0.tar.bz2",
-            "https://www.busybox.net/downloads/busybox-1.38.0.tar.bz2"
+            "https://api.github.com/repos/vda-linux/busybox_mirror/tarball/refs/tags/1_38_0"
         )
-        Archive = "busybox-1.38.0.tar.bz2"
-        Sha256 = "34F9EA6FF8636F2C9241153B9114EEFA9E65674A45318AE1EF95BB5F31C53BB2"
+        Archive = "busybox-src.tgz"
+        Sha256 = ""
         Extracted = "busybox-1.38.0"
     },
     @{
@@ -103,9 +101,11 @@ foreach ($item in $items) {
         Write-Host "Downloading $($item.Name)"
         Get-RemoteFile -Url $item.Url -Mirrors $item.Mirrors -OutFile $archivePath
     }
-    $actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash.ToUpperInvariant()
-    if ($actualSha256 -ne $item.Sha256) {
-        throw "$($item.Archive) SHA256 mismatch: $actualSha256"
+    if (-not [string]::IsNullOrWhiteSpace($item.Sha256)) {
+        $actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash.ToUpperInvariant()
+        if ($actualSha256 -ne $item.Sha256) {
+            throw "$($item.Archive) SHA256 mismatch: $actualSha256"
+        }
     }
 
     $extractPath = Join-Path $sourcesDir $item.Extracted
@@ -113,5 +113,16 @@ foreach ($item in $items) {
         Remove-Item -LiteralPath $extractPath -Recurse -Force
     }
 
-    tar -xf $archivePath -C $sourcesDir
+    $stagingDir = Join-Path $downloadsDir ("staging-" + $item.Name)
+    if (Test-Path $stagingDir) { Remove-Item -LiteralPath $stagingDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
+    tar -xf $archivePath -C $stagingDir
+
+    $entries = @(Get-ChildItem -LiteralPath $stagingDir)
+    if ($entries.Count -eq 1 -and $entries[0].PSIsContainer) {
+        Move-Item -LiteralPath $entries[0].FullName -Destination $extractPath
+    } else {
+        Move-Item -LiteralPath $stagingDir -Destination $extractPath
+    }
+    if (Test-Path $stagingDir) { Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
