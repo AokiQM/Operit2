@@ -6,7 +6,7 @@ import {
   removeTrackedChatViewAsync,
   upsertTrackedChatViewAsync,
 } from "../shared/goal_mode_ipc.js";
-import { isGoalRuntime, type GoalTrackedChatView } from "../shared/goal_mode_state.js";
+import { isGoalRuntime, type GoalRecord, type GoalTrackedChatView, type GoalMode } from "../shared/goal_mode_state.js";
 
 const GOAL_COMMAND_ID = "goal_mode_command";
 const GOAL_COMMAND_NAME = "goal";
@@ -99,6 +99,40 @@ async function applyGoalReviewDecision(chatId: string, review: GoalReviewResult)
   });
 }
 
+/** Upper bound on automatic continuation turns, so a stuck goal cannot loop forever. */
+const MAX_AUTO_TURNS = 40;
+
+/**
+ * Re-prompts the worker directly instead of running a review turn.
+ *
+ * The continuation prompt describes what to do next rather than restating the
+ * objective, so the assistant stops echoing the user's original wording back.
+ */
+async function continueGoalWithoutReview(chatId: string, goal: GoalRecord): Promise<void> {
+  if (goal.autoTurns >= MAX_AUTO_TURNS) {
+    await GoalService.status(chatId, "paused");
+    void Tools.System.toast("任务目标已达自动续跑上限（" + MAX_AUTO_TURNS + " 轮），已自动暂停。");
+    return;
+  }
+  await GoalService.autoTurn(chatId);
+  await GoalService.reviewed(chatId, Date.now());
+  const message = [
+    "继续推进当前任务目标。",
+    "直接执行下一步并给出实际结果，不要复述目标全文，不要说明你正在「持续跟进」。",
+    "如果全部完成，请明确写出结论并说明可以关闭目标。",
+  ].join("\n");
+  void Tools.Chat.sendMessage({
+    kind: "submit",
+    chatId,
+    runtime: "main",
+    input: { text: message, attachments: [], replyToMessageTimestamp: null },
+    turn: { kind: "execute" },
+    hideUserMessage: true,
+  }).catch((error) => {
+    void Tools.System.toast("Goal follow-up failed: " + (error instanceof Error ? error.message : String(error)));
+  });
+}
+
 /** Reviews one persisted assistant response and applies the resulting goal transition. */
 export async function onChatMessagePersisted(event: ToolPkg.ChatMessageHookEvent): Promise<void> {
   if (event.eventName !== "message_persisted") {
@@ -131,7 +165,12 @@ export async function onChatMessagePersisted(event: ToolPkg.ChatMessageHookEvent
   }
   reviewedMessageTimestamps.add(reviewKey);
   try {
-    const result = await Tools.Chat.call({
+    // auto mode never runs the reviewer: the goal just keeps going.
+  if (goal.mode === "auto") {
+    await continueGoalWithoutReview(payload.chatId, goal);
+    return;
+  }
+  const result = await Tools.Chat.call({
       functionType: "CHAT",
       turns: [
         {
@@ -206,6 +245,17 @@ export async function onGoalCommand(event: ToolPkg.CoreCommandHookEvent): Promis
     return {
       stdout: goal ? "Task goal paused." : "No task goal is set.",
       json: { ok: goal !== null, action: "pause", chatId, goal },
+    };
+  }
+  if (command === "mode" && args.length === 2) {
+    const mode = args[1].toLowerCase();
+    if (mode !== "normal" && mode !== "auto") {
+      return { stderr: "Goal mode must be 'normal' or 'auto'.", json: { ok: false, error: "invalid_mode" } };
+    }
+    const goal = await GoalService.mode(chatId, mode as GoalMode);
+    return {
+      stdout: goal ? "Task goal mode set to " + mode + "." : "No task goal is set.",
+      json: { ok: goal !== null, action: "mode", chatId, mode, goal },
     };
   }
   if (command === "resume" && args.length === 1) {
