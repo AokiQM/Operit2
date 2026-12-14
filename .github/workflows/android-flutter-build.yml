@@ -2,6 +2,11 @@ name: Android Flutter Build
 
 on:
   workflow_dispatch:
+    inputs:
+      build_module:
+        description: "Also build the Android module ZIP"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -238,10 +243,12 @@ jobs:
           python tools/build_scripts/build_flutter_android.py --build-name $version[0].Groups[1].Value --build-number $version[0].Groups[2].Value --enforce-lockfile
 
       - name: Build and package Android module
+        if: inputs.build_module
         shell: pwsh
         run: python tools/build_scripts/build_android_module_release.py --enforce-lockfile
 
       - name: Upload Android artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: operit2-android-${{ github.sha }}
@@ -250,6 +257,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Android module artifact
+        if: always() && inputs.build_module
         uses: actions/upload-artifact@v4
         with:
           name: operit2-android-module-${{ github.sha }}
