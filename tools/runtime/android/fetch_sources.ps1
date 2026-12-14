@@ -12,8 +12,9 @@ $items = @(
         Name = "busybox-1.38.0"
         Url = "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
         Mirrors = @(
-            "https://mirrors.kernel.org/busybox.net/busybox-1.38.0.tar.bz2",
-            "https://frippery.org/files/busybox/busybox-1.38.0.tar.bz2"
+            "https://frippery.org/files/busybox/busybox-1.38.0.tar.bz2",
+            "http://busybox.net/downloads/busybox-1.38.0.tar.bz2",
+            "https://www.busybox.net/downloads/busybox-1.38.0.tar.bz2"
         )
         Archive = "busybox-1.38.0.tar.bz2"
         Sha256 = "34F9EA6FF8636F2C9241153B9114EEFA9E65674A45318AE1EF95BB5F31C53BB2"
@@ -33,7 +34,8 @@ $items = @(
         Name = "talloc-2.4.3"
         Url = "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz"
         Mirrors = @(
-            "https://download.samba.org/pub/samba/stable/talloc-2.4.3.tar.gz"
+            "https://download.samba.org/pub/samba/stable/talloc-2.4.3.tar.gz",
+            "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz"
         )
         Archive = "talloc-2.4.3.tar.gz"
         Sha256 = "DC46C40B9F46BB34DD97FE41F548B0E8B247B77A918576733C528E83ABD854DD"
@@ -60,13 +62,18 @@ function Get-RemoteFile {
 
     $allUrls = @($Url) + @($Mirrors)
     $lastError = $null
+    $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    $reqHeaders = @{
+        "Accept"  = "*/*"
+        "Referer" = "https://frippery.org/busybox/"
+    }
 
     foreach ($candidate in $allUrls) {
         if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
-        for ($attempt = 1; $attempt -le 4; $attempt++) {
+        for ($attempt = 1; $attempt -le 5; $attempt++) {
             try {
                 Write-Host "  fetching $candidate (attempt $attempt)"
-                Invoke-WebRequest -Uri $candidate -OutFile $OutFile -TimeoutSec 180 -MaximumRedirection 10
+                Invoke-WebRequest -Uri $candidate -OutFile $OutFile -TimeoutSec 240 -MaximumRedirection 10 -UserAgent $ua -Headers $reqHeaders
                 $size = (Get-Item -LiteralPath $OutFile).Length
                 if ($size -gt 0) { return }
                 throw "downloaded file is empty"
@@ -76,7 +83,7 @@ function Get-RemoteFile {
                 if (Test-Path -LiteralPath $OutFile) {
                     Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
                 }
-                Start-Sleep -Seconds (2 * $attempt)
+                Start-Sleep -Seconds (3 * $attempt)
             }
         }
     }
@@ -84,11 +91,18 @@ function Get-RemoteFile {
     throw "all download attempts failed for $Url : $lastError"
 }
 
+$vendorDir = Join-Path $runtimeDir "vendor"
+
 foreach ($item in $items) {
     $archivePath = Join-Path $downloadsDir $item.Archive
-    Write-Host "Downloading $($item.Name)"
-    Get-RemoteFile -Url $item.Url -Mirrors $item.Mirrors -OutFile $archivePath
-
+    $vendored = Join-Path $vendorDir $item.Archive
+    if (Test-Path -LiteralPath $vendored) {
+        Write-Host "Using vendored archive for $($item.Name)"
+        Copy-Item -LiteralPath $vendored -Destination $archivePath -Force
+    } else {
+        Write-Host "Downloading $($item.Name)"
+        Get-RemoteFile -Url $item.Url -Mirrors $item.Mirrors -OutFile $archivePath
+    }
     $actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash.ToUpperInvariant()
     if ($actualSha256 -ne $item.Sha256) {
         throw "$($item.Archive) SHA256 mismatch: $actualSha256"
