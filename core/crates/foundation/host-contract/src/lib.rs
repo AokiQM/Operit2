@@ -973,6 +973,10 @@ pub enum HostErrorKind {
     NotFound,
     Timeout,
     PermissionDenied,
+    /// REKINDLE: the transport behind the path is gone (ENOTCONN / ENODEV on a dead FUSE
+    /// mount). Enumeration treats it like an inaccessible sibling instead of aborting the
+    /// whole scan.
+    Unavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1014,6 +1018,11 @@ impl From<std::io::Error> for HostError {
             kind: match value.kind() {
                 std::io::ErrorKind::NotFound => HostErrorKind::NotFound,
                 std::io::ErrorKind::PermissionDenied => HostErrorKind::PermissionDenied,
+                // REKINDLE: a dead transport must not look like a generic failure, otherwise
+                // scans abort on the first zombie mountpoint they walk into.
+                std::io::ErrorKind::NotConnected
+                | std::io::ErrorKind::TimedOut
+                | std::io::ErrorKind::BrokenPipe => HostErrorKind::Unavailable,
                 _ => HostErrorKind::General,
             },
             message: value.to_string(),
