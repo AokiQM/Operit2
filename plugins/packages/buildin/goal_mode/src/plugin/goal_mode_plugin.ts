@@ -124,8 +124,7 @@ async function continueGoalWithoutReview(chatId: string, goal: GoalRecord): Prom
     chatId,
     runtime: "main",
     input: { text: message, attachments: [], replyToMessageTimestamp: null },
-    turn: { kind: "execute" },
-    hideUserMessage: true,
+    turn: { kind: "execute", hideUserMessage: true },
   }).catch((error) => {
     void Tools.System.toast("Goal follow-up failed: " + (error instanceof Error ? error.message : String(error)));
   });
