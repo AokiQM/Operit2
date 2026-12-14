@@ -173,10 +173,10 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (operitExternalRuntime) "app.operit.module" else "app.operit"
-        manifestPlaceholders["operitAppLabel"] = if (operitExternalRuntime) "Operit2 (Module)" else "Operit2"
+        applicationId = if (operitExternalRuntime) "app.operit.remix.module" else "app.operit.remix"
+        manifestPlaceholders["operitAppLabel"] = if (operitExternalRuntime) "Operit2 二改 (Module)" else "Operit2 二改"
         manifestPlaceholders["operitShortcuts"] = if (operitExternalRuntime) "@xml/module_shortcuts" else "@xml/shortcuts"
-        manifestPlaceholders["operitAccessibilityPackage"] = "app.operit.accessibility"
+        manifestPlaceholders["operitAccessibilityPackage"] = "app.operit.remix.accessibility"
         buildConfigField("String", "OPERIT_ACCESSIBILITY_PACKAGE", "\"app.operit.accessibility\"")
         buildConfigField("boolean", "OPERIT_EXTERNAL_RUNTIME", operitExternalRuntime.toString())
         buildConfigField("int", "OPERIT_ACCESSIBILITY_VERSION_CODE", accessibilityProviderVersion.getProperty("versionCode"))
@@ -210,7 +210,7 @@ android {
                 ndk.abiFilters.addAll(selectedOperitRustTargets.map { it.abi })
             }
             if (name in setOf("debug", "profile")) {
-                manifestPlaceholders["operitAccessibilityPackage"] = "app.operit.accessibility.debug"
+                manifestPlaceholders["operitAccessibilityPackage"] = "app.operit.remix.accessibility.debug"
                 buildConfigField("String", "OPERIT_ACCESSIBILITY_PACKAGE", "\"app.operit.accessibility.debug\"")
             }
         }
