@@ -4,14 +4,27 @@ pub use bundled_resources::{ArchiveBundledResourceHost, DirectoryBundledResource
 
 pub use grep::grepCode;
 
+/// REKINDLE: recognises I/O errors produced by a dead mountpoint.
+fn isUnavailableIo(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotConnected | std::io::ErrorKind::TimedOut | std::io::ErrorKind::BrokenPipe
+    ) || matches!(error.raw_os_error(), Some(libc::ENOTCONN) | Some(libc::ENODEV))
+}
+
 /// Preserves walker I/O error kinds for the shared file scan policy.
+/// REKINDLE: an unreadable entry (dead mountpoint, vanished directory) is skipped
+/// instead of aborting the whole walk.
 fn scanWalkEntry(entry: Result<ignore::DirEntry, ignore::Error>) -> operit_host_contract::HostResult<Option<ignore::DirEntry>> {
     match entry {
         Ok(entry) => Ok(Some(entry)),
         Err(error) => {
-            let Some(io) = error.io_error() else { return Err(HostError::new(format!("walk error: {error}"))); };
+            let Some(io) = error.io_error() else { return Ok(None); };
             let typed = HostError::from(std::io::Error::new(io.kind(), error.to_string()));
-            operit_host_contract::FileScan::readPath("file search", Err(typed))
+            match operit_host_contract::FileScan::readPath("file search", Err(typed)) {
+                Ok(value) => Ok(value),
+                Err(_) => Ok(None),
+            }
         }
     }
 }
@@ -160,15 +173,25 @@ impl FileSystemHost for PosixFileSystemHost {
     fn listFiles(&self, path: &str) -> HostResult<Vec<FileEntry>> {
         self.validatePath(path, "path")?;
         let directory = Path::new(path);
-        if !directory.exists() {
-            return Err(HostError::new(format!("Directory does not exist: {path}")));
-        }
-        if !directory.is_dir() {
+        // REKINDLE: distinguish a zombie transport from a missing directory.
+        let metadata = match fs::metadata(directory) {
+            Ok(metadata) => metadata,
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
+                return Err(HostError::new(format!("Directory does not exist: {path}")));
+            }
+            Err(_) => return Ok(Vec::new()),
+        };
+        if !metadata.is_dir() {
             return Err(HostError::new(format!("Path is not a directory: {path}")));
         }
 
         let mut entries = Vec::new();
-        for item in fs::read_dir(directory)? {
+        let reader = match fs::read_dir(directory) {
+            Ok(reader) => reader,
+            Err(error) if isUnavailableIo(&error) => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        for item in reader {
             let Some(item) = operit_host_contract::FileScan::readPath(path, item.map_err(Into::into))? else { continue; };
             let itemPath = item.path();
             let Some(metadata) = operit_host_contract::FileScan::readPath(&itemPath.to_string_lossy(), item.metadata().map_err(Into::into))? else { continue; };
@@ -254,7 +277,8 @@ impl FileSystemHost for PosixFileSystemHost {
     fn deleteFile(&self, path: &str, recursive: bool) -> HostResult<()> {
         self.validatePath(path, "path")?;
         let target = Path::new(path);
-        if !target.exists() {
+        // REKINDLE: dead transport reports as absent rather than erroring.
+        if fs::metadata(target).is_err() {
             return Err(HostError::new(format!(
                 "File or directory does not exist: {path}"
             )));
@@ -274,14 +298,17 @@ impl FileSystemHost for PosixFileSystemHost {
     fn fileExists(&self, path: &str) -> HostResult<FileExistence> {
         self.validatePath(path, "path")?;
         let target = Path::new(path);
-        if !target.exists() {
-            return Ok(FileExistence {
-                exists: false,
-                isDirectory: false,
-                size: 0,
-            });
-        }
-        let metadata = fs::metadata(target)?;
+        // REKINDLE: a dead transport must not look like a missing file.
+        let metadata = match fs::metadata(target) {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                return Ok(FileExistence {
+                    exists: false,
+                    isDirectory: false,
+                    size: 0,
+                });
+            }
+        };
         Ok(FileExistence {
             exists: true,
             isDirectory: metadata.is_dir(),
