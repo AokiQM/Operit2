@@ -80,15 +80,11 @@ pub(crate) fn launch(
         directory,
         prompt,
         script,
-        documentBridge: crate::document_filesystem::terminalBridgeEndpoint()?.map(|endpoint| {
-            use crate::runtime_common::requiredAndroidRuntimePath;
-            Ok::<_, HostError>(ChrootDocumentBridge {
-                proot: requiredAndroidRuntimePath("OPERIT_ANDROID_PROOT")?.to_string_lossy().into_owned(),
-                loader: requiredAndroidRuntimePath("OPERIT_ANDROID_LOADER")?.to_string_lossy().into_owned(),
-                temporary: requiredAndroidRuntimePath("OPERIT_ANDROID_RUNTIME_TMP")?.to_string_lossy().into_owned(),
-                endpoint,
-            })
-        }).transpose()?,
+        // REKINDLE: never build the document bridge. Constructing it called
+        // requiredAndroidRuntimePath() three times, so any missing runtime variable aborted the
+        // whole chroot launch before the shell could start. The chroot uses the plain
+        // /sdcard bind mount instead.
+        documentBridge: None,
     };
     launch.validate()?;
     Ok(launch)
