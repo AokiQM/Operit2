@@ -268,7 +268,7 @@ async function handleIsPlanStartedIpc(request: PlanImplementationRequest): Promi
  */
 export async function onToolCallIntercept(
   event: ToolPkg.ToolLifecycleHookEvent
-): Promise<ToolPkg.ToolLifecycleHookReturn> {
+): Promise<ToolPkg.ToolLifecycleHookObjectResult | void> {
   try {
     if (event.eventName !== "tool_call_intercept") {
       return undefined;
