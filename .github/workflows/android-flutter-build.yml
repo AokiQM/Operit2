@@ -120,11 +120,13 @@ jobs:
       - name: Install NASM and CMake (BoringSSL build deps)
         shell: pwsh
         run: |
-          choco install nasm cmake --yes --no-progress
+          choco install nasm cmake ninja --yes --no-progress
           $nasmDir = "C:\Program Files\NASM"
           if (Test-Path $nasmDir) { $nasmDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
           $cmakeDir = "C:\Program Files\CMake\bin"
           if (Test-Path $cmakeDir) { $cmakeDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+          $ninjaCandidate = "C:\ProgramData\chocolatey\bin\ninja.exe"
+          if (Test-Path $ninjaCandidate) { "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
           Get-Command nasm -ErrorAction SilentlyContinue | Out-Null
           Get-Command cmake -ErrorAction SilentlyContinue | Out-Null
 
