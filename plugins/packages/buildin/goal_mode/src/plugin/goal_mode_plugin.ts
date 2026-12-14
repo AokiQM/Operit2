@@ -122,7 +122,7 @@ async function continueGoalWithoutReview(chatId: string, goal: GoalRecord): Prom
   void Tools.Chat.sendMessage({
     kind: "submit",
     chatId,
-    runtime: "main",
+    runtime: "main" as ToolPkg.Runtime,
     input: { text: message, attachments: [], replyToMessageTimestamp: null },
     turn: { kind: "execute", hideUserMessage: true },
   }).catch((error) => {
