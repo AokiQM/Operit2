@@ -118,7 +118,7 @@ async function continueGoalWithoutReview(chatId: string, goal: GoalRecord): Prom
   await GoalService.reviewed(chatId, Date.now());
   // A fixed nudge, not a restated objective: keep going unless the direction
   // drifted, and never spend tokens talking about the goal itself.
-  const message = "没偏就继续，直到目标完成为止。别废话，一次做完。";
+  const message = "偏了吗？没有就继续直到目标完成为止别废话一次性做完";
   void Tools.Chat.sendMessage({
     kind: "submit",
     chatId,
