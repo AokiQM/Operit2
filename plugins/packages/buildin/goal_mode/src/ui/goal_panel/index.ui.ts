@@ -62,6 +62,10 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
   const resume = async (): Promise<void> => { await GoalService.status(chatId, "active"); };
   /** Removes the durable goal on its Binding owner. */
   const clear = async (): Promise<void> => { await GoalService.clear(chatId); };
+  /** Switches between the stock reviewer and hands-free auto-continue. */
+  const toggleMode = async (): Promise<void> => {
+    await GoalService.mode(chatId, goal?.mode === "auto" ? "normal" : "auto");
+  };
 
   const active = goal?.status === "active";
 
@@ -90,12 +94,14 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
             ...(active ? [ctx.UI.IconButton({ key: "goal.pause", content: ctx.UI.Icon({ name: "pause", size: 20 }), tooltip: text("pauseGoal"), width: 32, height: 32, onClick: pause })]
               : paused ? [ctx.UI.IconButton({ key: "goal.resume", content: ctx.UI.Icon({ name: "playArrow", size: 20 }), tooltip: text("resumeGoal"), width: 32, height: 32, onClick: resume })]
               : [ctx.UI.Box({ width: 32, height: 32, contentAlignment: "center" }, ctx.UI.Icon({ name: "checkCircle", tint: "onSurfaceVariant", size: 16 }))]),
+            ctx.UI.IconButton({ key: "goal.mode", content: ctx.UI.Icon({ name: (goal.mode === "auto" ? "autorenew" : "verified"), size: 20 }), tooltip: (goal.mode === "auto" ? text("modeSwitchToNormal") : text("modeSwitchToAuto")), width: 32, height: 32, onClick: toggleMode }),
             ctx.UI.IconButton({ key: "goal.clear", content: ctx.UI.Icon({ name: "delete", size: 20 }), tooltip: text("clearGoal"), width: 32, height: 32, onClick: clear }),
             ctx.UI.IconButton({ key: "goal.expand", content: ctx.UI.Icon({ name: expanded ? "keyboardArrowUp" : "keyboardArrowDown", size: 20 }), tooltip: expanded ? text("collapseGoal") : text("expandGoal"), width: 32, height: 32, onClick: toggleExpanded }),
           ],
         ),
         ...(expanded ? [ctx.UI.Column({ key: "goal.details", fillMaxWidth: true, paddingHorizontal: 12, paddingBottom: 8, spacing: 4 }, [
           ctx.UI.Text({ text: title + " · " + elapsed, style: "labelSmall", color: "onSurfaceVariant" }),
+          ctx.UI.Text({ text: (goal.mode === "auto" ? text("modeAuto") : text("modeNormal")) + " · " + text("autoTurnsUsed") + " " + goal.autoTurns, style: "labelSmall", color: "onSurfaceVariant" }),
           ctx.UI.Text({ text: goal.objective, style: "bodySmall", maxLines: 4, overflow: "ellipsis" }),
         ])] : []),
       ]),
