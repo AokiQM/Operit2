@@ -3,10 +3,13 @@ import {
   removeTrackedChatView,
   setGoal,
   setGoalStatus,
+  setGoalMode as setGoalModeState,
+  recordGoalAutoTurn as recordGoalAutoTurnState,
   markGoalMessageReviewed,
   isGoalRuntime,
   upsertTrackedChatView,
   type GoalRecord,
+  type GoalMode,
   type GoalRuntime,
   type GoalStatus,
   type GoalTrackedChatView,
@@ -79,7 +82,21 @@ export class GoalService {
   static async read(chatId: string): Promise<GoalRecord | null> { return readPersistedGoal(chatId); }
   /** Stores a newly established goal. */
   @ToolPkg.route({ binding: 0 })
-  static async set(chatId: string, objective: string): Promise<GoalRecord> { return writePersistedGoal(chatId, setGoal(chatId, objective)); }
+  static async set(chatId: string, objective: string, mode: GoalMode = "normal"): Promise<GoalRecord> { return writePersistedGoal(chatId, setGoal(chatId, objective, mode)); }
+  /** Switches how this goal supervises the conversation. */
+  @ToolPkg.route({ binding: 0 })
+  static async mode(chatId: string, mode: GoalMode): Promise<GoalRecord | null> {
+    await readPersistedGoal(chatId);
+    const goal = setGoalModeState(chatId, mode);
+    return goal ? writePersistedGoal(chatId, goal) : null;
+  }
+  /** Counts one automatic continuation turn for runaway detection. */
+  @ToolPkg.route({ binding: 0 })
+  static async autoTurn(chatId: string): Promise<GoalRecord | null> {
+    await readPersistedGoal(chatId);
+    const goal = recordGoalAutoTurnState(chatId);
+    return goal ? writePersistedGoal(chatId, goal) : null;
+  }
   /** Applies a status change to the current durable goal. */
   @ToolPkg.route({ binding: 0 })
   static async status(chatId: string, status: GoalStatus): Promise<GoalRecord | null> {
