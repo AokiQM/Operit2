@@ -11,6 +11,10 @@ $items = @(
     @{
         Name = "busybox-1.38.0"
         Url = "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
+        Mirrors = @(
+            "https://mirrors.kernel.org/busybox.net/busybox-1.38.0.tar.bz2",
+            "https://frippery.org/files/busybox/busybox-1.38.0.tar.bz2"
+        )
         Archive = "busybox-1.38.0.tar.bz2"
         Sha256 = "34F9EA6FF8636F2C9241153B9114EEFA9E65674A45318AE1EF95BB5F31C53BB2"
         Extracted = "busybox-1.38.0"
@@ -18,6 +22,9 @@ $items = @(
     @{
         Name = "termux-proot-v5.1.107.78"
         Url = "https://github.com/termux/proot/archive/refs/tags/v5.1.107.78.tar.gz"
+        Mirrors = @(
+            "https://codeload.github.com/termux/proot/tar.gz/refs/tags/v5.1.107.78"
+        )
         Archive = "termux-proot-v5.1.107.78.tar.gz"
         Sha256 = "F3377BA49DCD833370420C34C5081B4C243ECBB85B2A9881A4F4586012599AFA"
         Extracted = "proot-5.1.107.78"
@@ -25,6 +32,9 @@ $items = @(
     @{
         Name = "talloc-2.4.3"
         Url = "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz"
+        Mirrors = @(
+            "https://download.samba.org/pub/samba/stable/talloc-2.4.3.tar.gz"
+        )
         Archive = "talloc-2.4.3.tar.gz"
         Sha256 = "DC46C40B9F46BB34DD97FE41F548B0E8B247B77A918576733C528E83ABD854DD"
         Extracted = "talloc-2.4.3"
@@ -32,16 +42,52 @@ $items = @(
     @{
         Name = "bash-5.2.37"
         Url = "https://ftp.gnu.org/gnu/bash/bash-5.2.37.tar.gz"
+        Mirrors = @(
+            "https://mirrors.kernel.org/gnu/bash/bash-5.2.37.tar.gz"
+        )
         Archive = "bash-5.2.37.tar.gz"
         Sha256 = "9599B22ECD1D5787AD7D3B7BF0C59F312B3396D1E281175DD1F8A4014DA621FF"
         Extracted = "bash-5.2.37"
     }
 )
 
+function Get-RemoteFile {
+    param(
+        [string]$Url,
+        [string[]]$Mirrors,
+        [string]$OutFile
+    )
+
+    $allUrls = @($Url) + @($Mirrors)
+    $lastError = $null
+
+    foreach ($candidate in $allUrls) {
+        if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+        for ($attempt = 1; $attempt -le 4; $attempt++) {
+            try {
+                Write-Host "  fetching $candidate (attempt $attempt)"
+                Invoke-WebRequest -Uri $candidate -OutFile $OutFile -TimeoutSec 180 -MaximumRedirection 10
+                $size = (Get-Item -LiteralPath $OutFile).Length
+                if ($size -gt 0) { return }
+                throw "downloaded file is empty"
+            } catch {
+                $lastError = $_
+                Write-Host "  attempt failed: $($_.Exception.Message)"
+                if (Test-Path -LiteralPath $OutFile) {
+                    Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
+                }
+                Start-Sleep -Seconds (2 * $attempt)
+            }
+        }
+    }
+
+    throw "all download attempts failed for $Url : $lastError"
+}
+
 foreach ($item in $items) {
     $archivePath = Join-Path $downloadsDir $item.Archive
     Write-Host "Downloading $($item.Name)"
-    Invoke-WebRequest -Uri $item.Url -OutFile $archivePath
+    Get-RemoteFile -Url $item.Url -Mirrors $item.Mirrors -OutFile $archivePath
 
     $actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash.ToUpperInvariant()
     if ($actualSha256 -ne $item.Sha256) {
