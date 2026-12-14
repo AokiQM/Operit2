@@ -38,7 +38,11 @@ $runnerZip = Join-Path $runnerDir 'runner.zip'
 Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $runnerZip
 Expand-Archive -Path $runnerZip -DestinationPath $runnerDir -Force
 Write-Host '=== [4/5] 安装 runner 依赖 (.NET) ===' -ForegroundColor Cyan
-& cmd /c (Join-Path $runnerDir 'bin\installdependencies.cmd')
+$deps = Join-Path $runnerDir 'installdependencies.cmd'
+if (-not (Test-Path $deps)) { $deps = Join-Path $runnerDir 'bin\installdependencies.cmd' }
+if (Test-Path $deps) {
+    & $deps
+} else { Write-Host 'WARN: installdependencies.cmd not found, continuing' -ForegroundColor Yellow }
 Write-Host '=== [5/5] 注册并启动 runner ===' -ForegroundColor Cyan
 Write-Host '浏览器已打开 GitHub 的 runner 页面，把 Configure 那段里的 TOKEN（A 开头的一串）复制下来' -ForegroundColor Yellow
 Start-Process 'https://github.com/AokiQM/Operit2/settings/actions/runners/new?runner_os=Windows&runner_arch=x64'
