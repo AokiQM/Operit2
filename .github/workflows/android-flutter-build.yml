@@ -217,7 +217,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/flutter/native/operit-flutter-bridge/target
-          key: operit-cargo-${{ runner.os }}-${{ hashFiles('apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+          key: operit-cargo-${{ runner.os }}-v1
+          restore-keys: |
+            operit-cargo-${{ runner.os }}-
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -265,4 +267,4 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/flutter/native/operit-flutter-bridge/target
-          key: operit-cargo-${{ runner.os }}-${{ hashFiles('apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+          key: operit-cargo-${{ runner.os }}-v1
