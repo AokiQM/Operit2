@@ -15,7 +15,7 @@ pub(super) struct FirstOutputDeadline {
 }
 
 impl FirstOutputDeadline {
-    const TIMEOUT_MS: u64 = 120_000;
+    const TIMEOUT_MS: u64 = 300_000;
 
     /// Releases the deadline only after a provider decodes actual model output.
     pub(super) fn mark_output(&self) {
