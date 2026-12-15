@@ -840,6 +840,8 @@ fn buildHttpStreamClient(
 ) -> HostResult<AsyncClient> {
     let mut builder = AsyncClient::builder()
         .connector_layer(connector::ConnectionTaskLayer)
+        // Streams stay on HTTP/1.1: relay proxies reset h2 streams midway through SSE.
+        .http1_only()
         .danger_accept_invalid_certs(ignoreSsl);
     if connectTimeoutSeconds > 0 {
         builder = builder.connect_timeout(Duration::from_secs(connectTimeoutSeconds));
