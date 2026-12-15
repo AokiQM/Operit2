@@ -36,7 +36,7 @@ import {
 import { onPlanaskXmlRender } from "./planask-xml-render-plugin.js";
 import { onPlantodoXmlRender } from "./plantodo-xml-render-plugin.js";
 import { filterPlanModeTools } from "../shared/plan_mode_tool_filter.js";
-import { isPlanModeSafeToolName, planModeBlockReason } from "../shared/plan_mode_guard.js";
+import { filterDefaultDisabledTools, isDefaultDisabledToolName, isPlanModeSafeToolName, planModeBlockReason } from "../shared/plan_mode_guard.js";
 
 const PLAN_MODE_COMMAND_ID = "plan_mode_command";
 const PLAN_MODE_COMMAND_NAME = "plan";
@@ -279,6 +279,13 @@ export async function onToolCallIntercept(
     if (chatId === undefined || typeof toolName !== "string" || toolName === "") {
       return undefined;
     }
+    if (isDefaultDisabledToolName(toolName)) {
+      const reason = detectUseEnglish()
+        ? `\`${toolName}\` is disabled by default. Do not call it; read with \`read_file\` and edit code with \`edit_file\`.`
+        : `\`${toolName}\` 已被默认禁用：不要调用它。读文件用 \`read_file\`，改代码用 \`edit_file\`。`;
+      logPlanModeVerbose("onToolCallIntercept.defaultDisabled", { chatId, toolName });
+      return { action: "block", reason };
+    }
     if (!(await PlanModeShared.isEnabled(chatId))) {
       return undefined;
     }
@@ -443,11 +450,15 @@ export async function onToolPromptCompose(
     if (chatId === undefined || availableTools === undefined || !usesChatPrompt(payload)) {
       return null;
     }
-    if (!(await PlanModeShared.isEnabled(chatId))) {
+    const planModeEnabled = await PlanModeShared.isEnabled(chatId);
+    const defaultFiltered = filterDefaultDisabledTools(availableTools);
+    const filteredTools = planModeEnabled
+      ? filterPlanModeTools(defaultFiltered)
+      : defaultFiltered;
+    if (!planModeEnabled && filteredTools.length === availableTools.length) {
       return null;
     }
-
-    const filteredTools = filterPlanModeTools(availableTools);
+    
     logPlanModeVerbose("onToolPromptCompose", {
       chatId,
       stage,
