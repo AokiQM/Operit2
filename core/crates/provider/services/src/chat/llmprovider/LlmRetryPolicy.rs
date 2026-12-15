@@ -13,6 +13,19 @@ impl LlmRetryPolicy {
         let normalizedAttempt = retryAttempt.max(1);
         Self::RETRY_BASE_DELAY_MS * (1_i64 << (normalizedAttempt - 1))
     }
+
+    /// Transport faults that will not heal inside one turn: DNS failures, TLS handshake
+    /// aborts, http2 protocol errors and abrupt resets. Retrying them only burns minutes.
+    pub fn isFatalTransportError(error: &str) -> bool {
+        let lower = error.to_ascii_lowercase();
+        lower.contains("dns error")
+            || lower.contains("tls handshake")
+            || lower.contains("http2 error")
+            || lower.contains("close_notify")
+            || lower.contains("connection aborted")
+            || lower.contains("connection reset")
+            || lower.contains("error decoding response body")
+    }
 }
 
 /// Waits for the retry delay selected by the provider implementation policy.
