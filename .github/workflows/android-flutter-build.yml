@@ -88,8 +88,43 @@ jobs:
       CACHE_ON_FAILURE: "true"
 
     steps:
+      - name: Tune git transport (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 524288000
+          git config --global http.lowSpeedLimit 0
+          git config --global http.lowSpeedTime 600
+          git config --global core.compression 0
+
       - name: Checkout
+        if: inputs.runner != 'self-hosted'
         uses: actions/checkout@v4
+
+      - name: Checkout (self-hosted, retry)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = '${{ github.server_url }}/${{ github.repository }}.git'
+          $sha = '${{ github.sha }}'
+          $work = $env:GITHUB_WORKSPACE
+          if (-not (Test-Path $work)) { New-Item -ItemType Directory -Force -Path $work | Out-Null }
+          if (-not (Test-Path (Join-Path $work '.git'))) { & git -C $work init -q }
+          $remote = & git -C $work remote 2>$null
+          if ($remote -notcontains 'origin') { & git -C $work remote add origin $url } else { & git -C $work remote set-url origin $url }
+          $refspec = '+' + $sha + ':refs/remotes/origin/main'
+          for ($i = 1; $i -le 20; $i++) {
+            Write-Host "=== self-hosted checkout attempt $i ==="
+            & git -C $work -c protocol.version=2 -c http.version=HTTP/1.1 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin $refspec
+            if ($LASTEXITCODE -eq 0) {
+              & git -C $work checkout --force -B main FETCH_HEAD
+              if ($LASTEXITCODE -eq 0) { Write-Host "self-hosted checkout ok on attempt $i"; exit 0 }
+            }
+            Start-Sleep -Seconds 15
+          }
+          throw 'self-hosted checkout failed after 20 attempts'
 
       - name: Download Android terminal runtime
         uses: actions/download-artifact@v4
