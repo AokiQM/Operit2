@@ -102,3 +102,11 @@ export function isPlanModeSafeToolName(rawName: string): boolean {
 export function filterPlanModeTools<T extends { name: string }>(availableTools: T[]): T[] {
   return availableTools.filter((tool) => isPlanModeSafeToolName(tool.name));
 }
+
+/** Builds the refusal reason shown to the model and to the user. */
+export function planModeBlockReason(toolName: string, useEnglish: boolean): string {
+  if (useEnglish) {
+    return "Plan mode blocked " + toolName + ": planning must stay read-only. Finish the plan first, then start implementation to enable write and execute tools.";
+  }
+  return "计划模式已拦截 " + toolName + "：计划阶段只读，不允许产生任何副作用。请先完成计划，再开始实施以启用写入与执行工具。";
+}
