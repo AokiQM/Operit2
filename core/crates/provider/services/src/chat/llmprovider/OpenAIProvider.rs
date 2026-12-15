@@ -1196,9 +1196,15 @@ impl OpenAIProvider {
         if let Some(id) = deltaCall.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) { metadataChanged |= id != call.id; id.clone_into(&mut call.id); }
         let function = deltaCall.get("function");
         if let Some(name) = function.and_then(|function| function.get("name")).and_then(Value::as_str).filter(|name| !name.is_empty()) {
-            metadataChanged |= !snapshot || name != call.name;
-            if snapshot { call.name.clear(); }
-            call.name.push_str(name);
+            if snapshot {
+                metadataChanged |= name != call.name;
+                call.name.clear();
+                call.name.push_str(name);
+            } else if name != call.name && !call.name.ends_with(name) {
+                // Deltas may repeat the whole name; never glue it twice.
+                metadataChanged = true;
+                call.name.push_str(name);
+            }
             state.hasModelOutput = true;
         }
         let arguments = function.and_then(|function| function.get("arguments")).and_then(Value::as_str);
@@ -1608,10 +1614,8 @@ impl OpenAIProvider {
                     return Ok(());
                 }
                 let mut functionObj = Map::new();
-                let name = normalized.get("name").and_then(Value::as_str).unwrap_or("");
-                if !name.is_empty() {
-                    functionObj.insert("name".to_string(), json!(name));
-                }
+                // Some relays repeat the full function name on every arguments delta.
+                // The name only comes from `response.output_item.*` (snapshot), never here.
                 let delta = normalized
                     .get("delta")
                     .and_then(Value::as_str)
