@@ -513,7 +513,7 @@ async fn stream_idle_error() -> AiServiceError {
     let millis = std::env::var("OPERIT_PROVIDER_STREAM_IDLE_TIMEOUT_MS")
         .ok().and_then(|value| value.parse::<u64>().ok())
         .filter(|millis| *millis >= 10_000)
-        .unwrap_or(90_000);
+        .unwrap_or(300_000);
     match defaultHostRuntimeTaskSchedulerHost().waitForHostRuntimeDelay(millis).await {
         Ok(()) => AiServiceError::ConnectionFailed(format!("Model response stream idle for {millis}ms without data")),
         Err(error) => AiServiceError::RequestFailed(error.to_string()),
