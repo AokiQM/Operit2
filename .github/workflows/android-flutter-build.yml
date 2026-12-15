@@ -88,6 +88,16 @@ jobs:
       CACHE_ON_FAILURE: "true"
 
     steps:
+      - name: Ensure PowerShell 7 (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: powershell
+        run: |
+          if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) { choco install powershell-core -y --no-progress }
+          $p = 'C:\Program Files\PowerShell\7'
+          if (Test-Path $p) { $p | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+          $exe = Join-Path $p "pwsh.exe"
+          if (-not (Test-Path $exe)) { throw "PowerShell 7 not found at $exe" }
+          & $exe -NoProfile -Command "$PSVersionTable.PSVersion.ToString()"
       - name: Tune git transport (self-hosted)
         if: inputs.runner == 'self-hosted'
         shell: pwsh
