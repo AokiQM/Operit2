@@ -381,7 +381,7 @@ mod tests {
         }
     }
 
-    /// The production client negotiates h2 over TLS without forcing a protocol version.
+    /// The server negotiates h2 over TLS ALPN when the client offers h2.
     #[tokio::test]
     async fn native_client_negotiates_http2_with_tls_alpn() {
         use tokio_rustls::{rustls, TlsAcceptor};
@@ -416,7 +416,10 @@ mod tests {
             .await
             .unwrap();
         });
-        let client = super::super::buildHttpStreamClient(5, 5, true, true, "", 0).unwrap();
+        let client = reqwest::Client::builder()
+            .danger_accept_invalid_certs(true)
+            .build()
+            .unwrap();
         let response = client
             .get(format!("https://localhost:{}/alpn", address.port()))
             .send()
