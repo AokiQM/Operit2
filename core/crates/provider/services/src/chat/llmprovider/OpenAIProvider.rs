@@ -2251,6 +2251,10 @@ impl OpenAIProvider {
                                     if !enable_retry
                                         || retryCount
                                             > super::LlmRetryPolicy::LlmRetryPolicy::MAX_RETRY_ATTEMPTS
+                                        || (retryCount > 1
+                                            && super::LlmRetryPolicy::LlmRetryPolicy::isFatalTransportError(
+                                                &error.to_string(),
+                                            ))
                                     {
                                         break Err(error);
                                     }
@@ -2351,6 +2355,11 @@ impl OpenAIProvider {
                     Err(error) => {
                         let errorText = retry_error_text(&error);
                         if !enable_retry {
+                            return Err(error);
+                        }
+                        if retryCount > 0
+                            && super::LlmRetryPolicy::LlmRetryPolicy::isFatalTransportError(&error.to_string())
+                        {
                             return Err(error);
                         }
                         let newRetryCount = retryCount + 1;
