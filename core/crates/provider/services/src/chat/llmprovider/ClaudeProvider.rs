@@ -870,6 +870,10 @@ impl ClaudeProvider {
                 Err(error) => {
                     if !request.enable_retry
                         || retry_count >= super::LlmRetryPolicy::LlmRetryPolicy::MAX_RETRY_ATTEMPTS
+                        || (retry_count >= 1
+                            && super::LlmRetryPolicy::LlmRetryPolicy::isFatalTransportError(
+                                &error.to_string(),
+                            ))
                     {
                         return Err(error);
                     }
@@ -923,6 +927,11 @@ impl ClaudeProvider {
                 Err(error) => {
                     let errorText = retry_error_text(&error);
                     if !request.enable_retry {
+                        return Err(error);
+                    }
+                    if retryCount > 0
+                        && super::LlmRetryPolicy::LlmRetryPolicy::isFatalTransportError(&error.to_string())
+                    {
                         return Err(error);
                     }
                     let newRetryCount = retryCount + 1;
