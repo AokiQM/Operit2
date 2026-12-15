@@ -102,35 +102,3 @@ export function isPlanModeSafeToolName(rawName: string): boolean {
 export function filterPlanModeTools<T extends { name: string }>(availableTools: T[]): T[] {
   return availableTools.filter((tool) => isPlanModeSafeToolName(tool.name));
 }
-
-/**
- * Tools disabled by default in every chat, with or without plan mode.
- *
- * `grep_code` is disabled because some relays glue concurrent tool-call names
- * into one part, which aborts the whole stream with "A completed tool call
- * cannot change". Reads use `read_file`, edits use `edit_file`.
- */
-const DEFAULT_DISABLED_TOOL_NAMES = new Set(["grep_code"]);
-
-/** Reports whether a tool is disabled by default regardless of plan mode. */
-export function isDefaultDisabledToolName(rawName: string): boolean {
-  const name = (rawName ?? "").trim();
-  if (!name) {
-    return false;
-  }
-  const { bare } = splitToolName(name);
-  return DEFAULT_DISABLED_TOOL_NAMES.has(name) || DEFAULT_DISABLED_TOOL_NAMES.has(bare);
-}
-
-/** Removes default-disabled tools from the model-facing tool list. */
-export function filterDefaultDisabledTools<T extends { name: string }>(availableTools: T[]): T[] {
-  return availableTools.filter((tool) => !isDefaultDisabledToolName(tool.name));
-}
-
-/** Builds the refusal reason shown to the model and to the user. */
-export function planModeBlockReason(toolName: string, useEnglish: boolean): string {
-  if (useEnglish) {
-    return "Plan mode blocked " + toolName + ": planning must stay read-only. Finish the plan first, then start implementation to enable write and execute tools.";
-  }
-  return "计划模式已拦截 " + toolName + "：计划阶段只读，不允许产生任何副作用。请先完成计划，再开始实施以启用写入与执行工具。";
-}
