@@ -10,16 +10,37 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Report disk
+      - name: Clean disk
         shell: pwsh
         run: |
-          Get-CimInstance Win32_LogicalDisk | ForEach-Object { "{0} {1:N1}GB free / {2:N1}GB total" -f $_.DeviceID, ($_.FreeSpace/1GB), ($_.Size/1GB) }
-          foreach ($base in @("C:\Users\k","C:\Users\k\AppData\Local","C:\Users\k\AppData\Roaming","C:\ProgramData")) {
+          $ErrorActionPreference='SilentlyContinue'
+          function FreeGb { [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,2) }
+          'before free GB: ' + (FreeGb)
+          New-Item -ItemType Directory -Force -Path 'D:\rtemp' | Out-Null
+          $targets = @(
+            'C:\Users\k\AppData\Local\Temp',
+            'C:\Windows\Temp',
+            'C:\Windows\SoftwareDistribution\Download',
+            'C:\Users\k\AppData\Local\app_shell_cache_6383',
+            'C:\ProgramData\Package Cache',
+            'C:\Users\k\AppData\Local\CrashDumps',
+            'C:\Users\k\AppData\Local\pip\cache',
+            'C:\Users\k\AppData\Local\npm-cache',
+            'C:\Users\k\AppData\Local\Microsoft\Windows\INetCache',
+            'C:\ProgramData\Microsoft\Windows\WER'
+          )
+          foreach ($t in $targets) {
+            if (Test-Path -LiteralPath $t) {
+              Get-ChildItem -LiteralPath $t -Force -Recurse -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+              "cleaned $t"
+            }
+          }
+          'after free GB: ' + (FreeGb)
+          function sz($p){ (Get-ChildItem $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Sum Length).Sum }
+          foreach ($base in @('C:\Users\k','C:\ProgramData')) {
             "--- $base ---"
             Get-ChildItem $base -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
-              $s = (Get-ChildItem $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Sum Length).Sum
-              [pscustomobject]@{ MB = [math]::Round($s/1MB,1); Path = $_.FullName }
-            } | Sort-Object MB -Descending | Select-Object -First 12 | ForEach-Object { "{0,10:N1} MB  {1}" -f $_.MB, $_.Path }
+              $s = sz $_.FullName
+              [pscustomobject]@{ MB=[math]::Round($s/1MB,1); Path=$_.FullName }
+            } | Sort-Object MB -Descending | Select-Object -First 8 | ForEach-Object { "{0,10:N1} MB  {1}" -f $_.MB, $_.Path }
           }
-          "--- C root files ---"
-          Get-ChildItem C:\ -File -Force -ErrorAction SilentlyContinue | ForEach-Object { "{0,10:N1} MB  {1}" -f ($_.Length/1MB), $_.FullName }
