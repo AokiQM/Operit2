@@ -152,12 +152,22 @@ def prepare_fvm_flutter_sdk() -> None:
     if _fvm_sdk_prepared:
         return
     fvm = require_command("fvm")
-    run([fvm, "install", "--skip-pub-get"], cwd=FLUTTER_APP_DIR)
     executable_name = "flutter.bat" if host_platform() == "windows" else "flutter"
     executable = FLUTTER_APP_DIR / ".fvm" / "flutter_sdk" / "bin" / executable_name
+    version_key = ""
+    for version_file in (FLUTTER_APP_DIR / ".fvmrc", FLUTTER_APP_DIR / ".fvm" / "flutter_sdk" / "version"):
+        if version_file.is_file():
+            version_key += version_file.read_text(encoding="utf-8", errors="ignore").strip()
+    marker = REPO_ROOT / ".ci-tools" / "fvm-sdk-ready.sig"
+    if executable.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == version_key:
+        _fvm_sdk_prepared = True
+        return
+    run([fvm, "install", "--skip-pub-get"], cwd=FLUTTER_APP_DIR)
     if not executable.is_file():
         raise RuntimeError(f"FVM SDK command not found: {executable}")
     run([fvm, "flutter", "precache", "--web", "--ohos"], cwd=FLUTTER_APP_DIR)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(version_key, encoding="utf-8")
     _fvm_sdk_prepared = True
 
 
@@ -361,11 +371,20 @@ def verify_cli_plugin_assets(binary_path: Path) -> None:
 
 def generate_dart_proxy_artifacts() -> None:
     manifest = REPO_ROOT / "core" / "crates" / "proxy" / "local" / "Cargo.toml"
-    run(["cargo", "check", "--manifest-path", str(manifest), "--quiet"])
-    for path in [
+    outputs = [
         FLUTTER_APP_DIR / "lib" / "core" / "proxy" / "generated" / "CoreProxyClients.g.dart",
         FLUTTER_APP_DIR / "lib" / "core" / "proxy" / "generated" / "CoreProxyModels.g.dart",
-    ]:
+    ]
+    proxy_root = REPO_ROOT / "core" / "crates" / "proxy"
+    newest_input = max(
+        (p.stat().st_mtime for p in proxy_root.rglob("*") if p.is_file() and p.suffix in {".rs", ".toml", ".hjson", ".json"}),
+        default=0.0,
+    )
+    if all(p.is_file() and p.stat().st_mtime >= newest_input for p in outputs):
+        print("SKIP cargo check proxy/local (generated Dart proxy up to date)", flush=True)
+        return
+    run(["cargo", "check", "--manifest-path", str(manifest), "--quiet"])
+    for path in outputs:
         if not path.is_file():
             raise RuntimeError(f"Expected generated Dart proxy artifact is missing: {path}")
 
