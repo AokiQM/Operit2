@@ -638,6 +638,8 @@ jobs:
           'CARGO_NET_OFFLINE=true' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           'CARGO_BUILD_JOBS=4' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           'CMAKE_BUILD_PARALLEL_LEVEL=4' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          'CARGO_PROFILE_RELEASE_LTO=thin' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host 'cargo cache ready (offline mode enabled for build)'
           $global:LASTEXITCODE = 0
           exit 0
