@@ -105,6 +105,9 @@ jobs:
           git config --global http.lowSpeedLimit 0
           git config --global http.lowSpeedTime 600
           git config --global core.compression 0
+          foreach ($d in @('C:\\Program Files\\Git\\bin', 'C:\\Program Files\\Git\\usr\\bin')) {
+            if (Test-Path $d) { $d | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+          }
 
       - name: Checkout
         if: inputs.runner != 'self-hosted'
