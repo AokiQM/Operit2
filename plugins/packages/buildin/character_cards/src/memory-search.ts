@@ -6,7 +6,7 @@ import { withMemoryIndex } from "./search/state";
 import type { MemoryIndex, Scope } from "./search/state";
 export const MEMORY_SEARCH_THRESHOLD = 0.025;
 
-/** Expands Unicode query words, Han bigrams and unigrams under a fixed lexical budget. */
+/** Expands Unicode query words and Han bigrams under a fixed lexical budget. */
 export function lexicalTerms(query: string): string[] {
   const terms = new Set<string>();
   for (const match of query.toLowerCase().matchAll(/[\p{L}\p{N}_*]+/gu)) {
@@ -14,7 +14,6 @@ export function lexicalTerms(query: string): string[] {
     for (const han of word.matchAll(/\p{Script=Han}+/gu)) {
       const chars = [...han[0]];
       for (let index = 0; index < chars.length - 1; index += 1) terms.add(chars[index] + chars[index + 1]);
-      for (const char of chars) terms.add(char);
     }
   }
   return [...terms].slice(0, 32);
