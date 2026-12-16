@@ -1,0 +1,22 @@
+name: Runner Disk Report
+
+on:
+  workflow_dispatch:
+
+jobs:
+  report:
+    runs-on: self-hosted
+    steps:
+      - name: Report disk
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_LogicalDisk | ForEach-Object { "{0} {1:N1}GB free / {2:N1}GB total" -f $_.DeviceID, ($_.FreeSpace/1GB), ($_.Size/1GB) }
+          foreach ($d in @("C:\actions-runner","C:\Android","C:\Users\k","C:\ProgramData","C:\Windows\Temp")) {
+            if (Test-Path $d) { $s = (Get-ChildItem $d -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Sum Length).Sum; "{0,10:N1} MB  {1}" -f ($s/1MB), $d }
+          }
+          "--- _work ---"
+          Get-ChildItem C:\actions-runner\_work -Directory -ErrorAction SilentlyContinue | ForEach-Object { $s = (Get-ChildItem $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Sum Length).Sum; "{0,10:N1} MB  {1}" -f ($s/1MB), $_.FullName }
+          "--- _tool ---"
+          Get-ChildItem C:\actions-runner\_work\_tool -Directory -ErrorAction SilentlyContinue | ForEach-Object { $s = (Get-ChildItem $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Sum Length).Sum; "{0,10:N1} MB  {1}" -f ($s/1MB), $_.FullName }
+          "--- temp ---"
+          $t = (Get-ChildItem C:\actions-runner\_work\_temp -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Sum Length).Sum; "{0,10:N1} MB  _temp" -f ($t/1MB)
