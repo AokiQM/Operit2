@@ -184,24 +184,36 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $url = '${{ github.server_url }}/${{ github.repository }}.git'
+          $repoPath = '${{ github.repository }}'
           $sha = '${{ github.sha }}'
           $work = $env:GITHUB_WORKSPACE
+          $base = '${{ github.server_url }}/${{ github.repository }}.git'
+          $urls = @(
+            "https://ghproxy.net/https://github.com/$repoPath.git",
+            "https://gh-proxy.com/https://github.com/$repoPath.git",
+            "https://ghfast.top/https://github.com/$repoPath.git",
+            "https://gh.llkk.cc/https://github.com/$repoPath.git",
+            $base
+          )
           if (-not (Test-Path $work)) { New-Item -ItemType Directory -Force -Path $work | Out-Null }
           if (-not (Test-Path (Join-Path $work '.git'))) { & git -C $work init -q }
           $remote = & git -C $work remote 2>$null
-          if ($remote -notcontains 'origin') { & git -C $work remote add origin $url } else { & git -C $work remote set-url origin $url }
+          if ($remote -notcontains 'origin') { & git -C $work remote add origin $base } else { & git -C $work remote set-url origin $base }
           $refspec = '+' + $sha + ':refs/remotes/origin/main'
-          for ($i = 1; $i -le 20; $i++) {
-            Write-Host "=== self-hosted checkout attempt $i ==="
-            & git -C $work -c protocol.version=2 -c http.version=HTTP/1.1 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin $refspec
+          $ok = $false
+          for ($i = 1; $i -le 30; $i++) {
+            $u = $urls[($i - 1) % $urls.Count]
+            Write-Host "=== self-hosted checkout attempt $i via $u ==="
+            & git -C $work -c protocol.version=2 -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 fetch --no-tags --prune --no-recurse-submodules --depth=1 $u $refspec
             if ($LASTEXITCODE -eq 0) {
               & git -C $work checkout --force -B main FETCH_HEAD
-              if ($LASTEXITCODE -eq 0) { Write-Host "self-hosted checkout ok on attempt $i"; exit 0 }
+              if ($LASTEXITCODE -eq 0) { Write-Host "self-hosted checkout ok on attempt $i"; & git -C $work remote set-url origin $base; $ok = $true; break }
             }
-            Start-Sleep -Seconds 15
+            Start-Sleep -Seconds 4
           }
-          throw 'self-hosted checkout failed after 20 attempts'
+          if (-not $ok) { throw 'self-hosted checkout failed after 30 attempts' }
+          $global:LASTEXITCODE = 0
+          exit 0
 
       - name: Download Android terminal runtime
         if: inputs.runner != 'self-hosted'
