@@ -1186,16 +1186,40 @@ impl OpenAIProvider {
         self.processResponseChunk(&json_response, state, on_tool_invocation)
     }
 
+    /// Collapses a tool name that a relay glued to itself (`name + name + ...`).
+    fn collapse_repeated_tool_name(name: &str) -> String {
+        let bytes = name.as_bytes();
+        let len = bytes.len();
+        if len < 2 {
+            return name.to_string();
+        }
+        for period in 1..=len / 2 {
+            if len % period != 0 {
+                continue;
+            }
+            if bytes[period..].iter().enumerate().all(|(i, byte)| *byte == bytes[i % period]) {
+                return name[..period].to_string();
+            }
+        }
+        name.to_string()
+    }
+
     /// Appends native argument deltas in place and publishes only their new bytes.
     fn processToolCallChunk(
         &self, index: i32, deltaCall: &Value, state: &mut StreamingState,
         on_tool_invocation: Option<&Arc<dyn Fn(String) + Send + Sync>>, snapshot: bool,
     ) {
         let call = state.accumulatedToolCalls.entry(index).or_default();
+        if call.closed {
+            // A completed tool call is immutable; late snapshots or deltas are ignored.
+            return;
+        }
         let mut metadataChanged = false;
         if let Some(id) = deltaCall.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) { metadataChanged |= id != call.id; id.clone_into(&mut call.id); }
         let function = deltaCall.get("function");
         if let Some(name) = function.and_then(|function| function.get("name")).and_then(Value::as_str).filter(|name| !name.is_empty()) {
+            let folded = Self::collapse_repeated_tool_name(name);
+            let name = folded.as_str();
             if snapshot {
                 metadataChanged |= name != call.name;
                 call.name.clear();
