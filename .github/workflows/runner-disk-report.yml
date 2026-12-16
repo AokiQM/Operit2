@@ -10,54 +10,31 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Disk fix and relocate
+      - name: Ensure pnpm store on D
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          function Show-Disks {
-            Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object {
-              Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB))
+          $src = 'C:\Users\k\AppData\Local\pnpm'
+          $dst = 'D:\reloc\pnpm'
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          if (Test-Path -LiteralPath $src) {
+            $it = Get-Item -LiteralPath $src -Force
+            if ($it.LinkType) { Write-Host "already junction: $($it.Target)" }
+            else {
+              & robocopy $src $dst /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+              Write-Host "robocopy exit $LASTEXITCODE"
+              if (Test-Path -LiteralPath $src) { Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue }
+              if (Test-Path -LiteralPath $src) { Write-Host 'still exists, cannot junction' }
+              else { New-Item -ItemType Junction -Path $src -Target $dst | Out-Null; Write-Host 'junction created' }
             }
-          }
-          '=== BEFORE ==='
-          Show-Disks
-          function Move-ToReloc([string]$src, [string]$dst) {
-            if (-not (Test-Path -LiteralPath $src)) { Write-Host "skip missing: $src"; return }
-            $item = Get-Item -LiteralPath $src -Force
-            if ($item.LinkType) { Write-Host "already link: $src -> $($item.Target)"; return }
-            $parent = Split-Path -Parent $dst
-            New-Item -ItemType Directory -Force -Path $parent | Out-Null
-            Write-Host "moving $src -> $dst"
-            & robocopy $src $dst /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-            $code = $LASTEXITCODE
-            Write-Host "robocopy exit $code"
-            if ($code -ge 8) { Write-Host "ROBOCOPY FAILED for $src"; return }
-            if (Test-Path -LiteralPath $src) { Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue }
-            if (Test-Path -LiteralPath $src) { Write-Host "cannot remove old $src"; return }
+          } else {
             New-Item -ItemType Junction -Path $src -Target $dst | Out-Null
-            Write-Host "junction created: $src -> $dst"
+            Write-Host 'junction created (src missing before)'
           }
-          foreach ($t in @($env:TEMP, 'C:\Windows\Temp')) {
-            if (Test-Path -LiteralPath $t) {
-              Write-Host "cleaning $t"
-              Get-ChildItem -LiteralPath $t -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-            }
-          }
-          foreach ($c in @("$env:LOCALAPPDATA\npm-cache", "$env:APPDATA\npm-cache", "$env:LOCALAPPDATA\pip\cache")) {
-            if (Test-Path -LiteralPath $c) { Write-Host "removing $c"; Remove-Item -LiteralPath $c -Recurse -Force -ErrorAction SilentlyContinue }
-          }
-          Move-ToReloc 'C:\Users\k\.gradle' 'D:\reloc\gradle'
-          Move-ToReloc 'C:\Users\k\.cargo' 'D:\reloc\cargo'
-          Move-ToReloc 'C:\Users\k\AppData\Local\pnpm' 'D:\reloc\pnpm'
-          Move-ToReloc 'C:\actions-runner\_work\Operit2\Operit2\core\target' 'D:\reloc\operit-target'
-          Move-ToReloc 'C:\actions-runner\_work\Operit2\Operit2\emsdk-cache' 'D:\reloc\operit-emsdk'
-          Move-ToReloc 'C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm' 'D:\reloc\operit-fvm'
-          '=== AFTER ==='
-          Show-Disks
-          '=== links ==='
+          Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object { Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB)) }
           foreach ($p in @('C:\Users\k\.gradle','C:\Users\k\.cargo','C:\Users\k\AppData\Local\pnpm','C:\actions-runner\_work\Operit2\Operit2\core\target','C:\actions-runner\_work\Operit2\Operit2\emsdk-cache','C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm')) {
             $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
             if ($i) { Write-Host "$p => $($i.LinkType) $($i.Target)" } else { Write-Host "$p missing" }
           }
-          Write-Host 'DONE-DISK-FIX'
+          Write-Host 'DONE-PNPM-FIX'
 
