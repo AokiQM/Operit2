@@ -392,6 +392,26 @@ jobs:
           version: 4.0.10
           actions-cache-folder: emsdk-cache
 
+      - name: Expose Emscripten clang (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:EMSDK
+          if (-not $root) { $root = Join-Path $env:GITHUB_WORKSPACE 'emsdk-cache/emsdk-main' }
+          $bin = Join-Path $root 'upstream\bin'
+          $clang = Join-Path $bin 'clang.exe'
+          $wasmLd = Join-Path $bin 'wasm-ld.exe'
+          if (-not (Test-Path -LiteralPath $clang)) {
+            $found = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'emsdk-cache') -Recurse -Filter clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $bin = $found.DirectoryName; $clang = $found.FullName; $wasmLd = Join-Path $bin 'wasm-ld.exe' }
+          }
+          if (-not (Test-Path -LiteralPath $clang)) { throw "emsdk clang not found under $root" }
+          if (-not (Test-Path -LiteralPath $wasmLd)) { throw "emsdk wasm-ld not found in $bin" }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $clang --version
+          & $wasmLd --version
+
       - name: Install plugin build tools
         shell: pwsh
         run: |
