@@ -92,7 +92,8 @@ def incremental_roots(repo_root: Path) -> list[Path]:
         if not root.is_dir():
             continue
         if not allow_redirected and root.resolve() != repo_root.resolve() / root.relative_to(repo_root):
-            raise ValueError(f"Cargo output root is redirected: {root}")
+            # External volume cache: leave it unmanaged instead of failing the build.
+            continue
         for directory, children, _ in os.walk(root, followlinks=False):
             current = Path(directory)
             children[:] = [name for name in children
