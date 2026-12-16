@@ -9,39 +9,76 @@ jobs:
     steps:
       - name: Add pwsh7 to PATH
         shell: cmd
-        run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Restore workspace back to C
+        run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH
+      - name: Audit and relocate build dirs to E
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
           Set-Location 'C:\'
-          $ws = 'C:\actions-runner\_work\Operit2\Operit2'
-          $src = 'E:\operit-workspace'
-          Write-Host '=== remove leftover reparse points in ws ==='
-          Get-ChildItem -LiteralPath $ws -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } | ForEach-Object {
-            Write-Host "rmlink $($_.FullName)"
-            cmd /c rmdir "$($_.FullName)"
+          function Show-Free {
+            Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object { Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB)) }
           }
-          Get-ChildItem -LiteralPath $ws -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-          Get-ChildItem -LiteralPath $ws -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "still there: $($_.Name)" }
-          Write-Host '=== robocopy back E -> C ==='
-          & robocopy $src $ws /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XJ | Out-Null
-          Write-Host "robocopy exit $LASTEXITCODE"
-          Write-Host '=== restore junctions ==='
-          if (Test-Path 'D:\reloc\operit-emsdk') { New-Item -ItemType Junction -Path (Join-Path $ws 'emsdk-cache') -Target 'D:\reloc\operit-emsdk' -Force | Out-Null; Write-Host 'emsdk junction ok' }
-          New-Item -ItemType Directory -Force -Path (Join-Path $ws 'apps\flutter\app') | Out-Null
-          $fvmPath = Join-Path $ws 'apps\flutter\app\.fvm'
-          if (-not (Test-Path $fvmPath)) { New-Item -ItemType Junction -Path $fvmPath -Target 'D:\reloc\operit-fvm' | Out-Null; Write-Host '.fvm junction ok' }
-          Write-Host '=== clean old cargo target on D ==='
-          if (Test-Path 'D:\reloc\operit-target') { Remove-Item -LiteralPath 'D:\reloc\operit-target' -Recurse -Force -ErrorAction SilentlyContinue; Write-Host 'old target removed' }
-          New-Item -ItemType Directory -Force -Path (Join-Path $ws 'core\target') | Out-Null
+          function Show-Dir($p) {
+            if (-not (Test-Path -LiteralPath $p)) { Write-Host "MISSING $p"; return }
+            $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+            $link = if ($it -and $it.LinkType) { $it.LinkType + '->' + $it.Target } else { 'dir' }
+            $sum = 0
+            try { $sum = (Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } catch {}
+            Write-Host ("SIZE {0,8:N2}GB  [{1}]  {2}" -f ($sum/1GB), $link, $p)
+          }
+          Write-Host '=== FREE before ==='
+          Show-Free
+          Write-Host '=== junk audit ==='
+          foreach ($d in @('C:\Windows\SoftwareDistribution\Download','C:\Windows\Temp','C:\Windows.old','C:\ProgramData\Package Cache','C:\Users\k\AppData\Local\Temp','C:\Users\k\AppData\Local\npm-cache','C:\Users\k\AppData\Local\pip','C:\Android','C:\actions-runner\_work\_tool')) { Show-Dir $d }
+          Write-Host '=== cleanup junk ==='
+          foreach ($d in @('C:\Windows\SoftwareDistribution\Download','C:\Windows\Temp')) { Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+          Get-ChildItem -LiteralPath 'C:\Users\k\AppData\Local\Temp' -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host '=== migrate to E ==='
+          $ws = 'C:\actions-runner\_work\Operit2\Operit2'
+          New-Item -ItemType Directory -Force -Path 'E:\reloc\ws' | Out-Null
+          function Move-AndLink($rel, $name) {
+            $src = Join-Path $ws $rel
+            $dst = Join-Path 'E:\reloc\ws' $name
+            if (Test-Path -LiteralPath $src) {
+              $it = Get-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
+              if ($it -and $it.LinkType) {
+                Write-Host "existing link $rel -> $($it.Target); removing link"
+                cmd /c rmdir "$src" | Out-Null
+              } else {
+                New-Item -ItemType Directory -Force -Path $dst | Out-Null
+                & robocopy $src $dst /E /MOVE /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP /XJ | Out-Null
+                $rc = $LASTEXITCODE
+                Write-Host "moved $rel robocopy=$rc"
+                if (Test-Path -LiteralPath $src) { cmd /c rmdir /s /q "$src" | Out-Null; Write-Host "cleaned leftover $rel" }
+              }
+            }
+            New-Item -ItemType Directory -Force -Path $dst | Out-Null
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $src) | Out-Null
+            if (-not (Test-Path -LiteralPath $src)) {
+              New-Item -ItemType Junction -Path $src -Target $dst | Out-Null
+              Write-Host "linked $rel -> $dst"
+            }
+          }
+          Move-AndLink 'core\target' 'core-target'
+          Move-AndLink 'apps\flutter\native\operit-flutter-bridge\target' 'bridge-target'
+          Move-AndLink 'apps\cli\target' 'cli-target'
+          Move-AndLink 'target' 'root-target'
+          Move-AndLink 'apps\flutter\app\build' 'app-build'
+          Move-AndLink 'apps\flutter\app\android\build' 'android-build'
+          Move-AndLink 'apps\flutter\app\android\app\build' 'android-app-build'
+          Move-AndLink 'apps\flutter\app\android\.cxx' 'android-cxx'
+          Move-AndLink 'apps\flutter\app\android\app\.cxx' 'android-app-cxx'
+          Move-AndLink 'apps\flutter\app\android\.gradle' 'android-gradle'
           Write-Host '=== checks ==='
+          foreach ($rel in @('core\target','apps\flutter\native\operit-flutter-bridge\target','apps\flutter\app\build','apps\flutter\app\android\build')) {
+            $p = Join-Path $ws $rel
+            $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+            Write-Host ("CHECK {0} link={1} target={2}" -f $rel, ($it.LinkType), ($it.Target))
+          }
           Write-Host "git: $(Test-Path (Join-Path $ws '.git'))"
-          $ti = Get-Item -LiteralPath (Join-Path $ws 'core\target') -Force -ErrorAction SilentlyContinue
-          if ($ti) { Write-Host "core target: link=$($ti.LinkType)" } else { Write-Host 'core target missing' }
           Write-Host "flutter.bat: $(Test-Path (Join-Path $ws 'apps\flutter\app\.fvm\flutter_sdk\bin\flutter.bat'))"
           Write-Host "emsdk: $(Test-Path (Join-Path $ws 'emsdk-cache\emsdk-main'))"
-          Write-Host "E left: $(Test-Path $src)"
-          Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object { Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB)) }
-          Write-Host 'DONE-RESTORE-C'
-
+          Write-Host '=== FREE after ==='
+          Show-Free
+          Write-Host 'DONE-RELOCATE'
+          $global:LASTEXITCODE = 0
