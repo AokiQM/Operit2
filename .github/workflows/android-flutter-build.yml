@@ -561,7 +561,7 @@ jobs:
           $ok = $false
           for ($i = 1; $i -le 4; $i++) {
             Write-Host "cargo fetch attempt $i"
-            & cargo fetch --locked --manifest-path core/Cargo.toml
+            & cargo fetch --manifest-path core/Cargo.toml
             if ($LASTEXITCODE -eq 0) { $ok = $true; break }
             Start-Sleep -Seconds 5
           }
