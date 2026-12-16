@@ -10,23 +10,39 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Inspect flutter sdk state
+      - name: Restore flutter sdk to fvm versions
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          Write-Host '=== D reloc operit-fvm ==='
-          Get-ChildItem 'D:\reloc\operit-fvm' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("{0} {1} {2}" -f $_.Name, $_.LinkType, ($_.Target -join ',')) }
-          Write-Host '=== flutter_sdk bin ==='
-          Test-Path 'D:\reloc\operit-fvm\flutter_sdk\bin\flutter.bat'
-          if (Test-Path 'D:\reloc\operit-fvm\flutter_sdk') { Get-ChildItem 'D:\reloc\operit-fvm\flutter_sdk' -Force | Select-Object -First 15 | ForEach-Object { $_.Name } }
-          Write-Host '=== fvm versions ==='
-          Get-ChildItem 'C:\Users\k\fvm' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("kfv {0} {1} {2}" -f $_.Name, $_.LinkType, ($_.Target -join ',')) }
-          Get-ChildItem 'C:\Users\k\fvm\versions' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("ver {0}" -f $_.Name) }
-          Test-Path 'C:\Users\k\fvm\versions\3.41.10-ohos-0.0.2-beta.operit.17\bin\flutter.bat'
-          Write-Host '=== workspace .fvm ==='
-          Get-ChildItem 'C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("ws {0} {1} {2}" -f $_.Name, $_.LinkType, ($_.Target -join ',')) }
-          Write-Host '=== fvm global dirs ==='
-          foreach ($d in @('C:\Users\k\fvm','C:\Users\k\fvm\versions','C:\Users\k\fvm\cache')) { if (Test-Path $d) { $it=Get-Item $d -Force; Write-Host "$d => $($it.LinkType) $($it.Target)" } else { Write-Host "$d missing" } }
+          $ver = '3.41.10-ohos-0.0.2-beta.operit.17'
+          $sdkCopy = 'D:\reloc\operit-fvm\flutter_sdk'
+          $target = "D:\reloc\fvm\versions\$ver"
+          $projLink = 'D:\reloc\operit-fvm\flutter_sdk'
+          if ((Test-Path -LiteralPath $sdkCopy) -and (Test-Path -LiteralPath (Join-Path $sdkCopy 'bin\flutter.bat'))) {
+            $it = Get-Item -LiteralPath $sdkCopy -Force
+            if ($it.LinkType) { Write-Host 'sdkCopy already link' }
+            else {
+              if (Test-Path -LiteralPath $target) {
+                Write-Host 'target exists, moving it aside'
+                Rename-Item -LiteralPath $target -NewName ($ver + '.old.' + (Get-Date -Format 'HHmmss'))
+              }
+              New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+              Move-Item -LiteralPath $sdkCopy -Destination $target
+              Write-Host "moved sdk to $target"
+            }
+          }
+          if (-not (Test-Path -LiteralPath $target)) { Write-Host 'TARGET SDK MISSING'; exit 1 }
+          if (-not (Test-Path -LiteralPath (Join-Path $target 'bin\flutter.bat'))) { Write-Host 'TARGET flutter.bat MISSING'; exit 1 }
+          if (-not (Test-Path -LiteralPath $projLink)) {
+            New-Item -ItemType Junction -Path $projLink -Target $target | Out-Null
+            Write-Host 'project flutter_sdk junction created'
+          } else {
+            $it2 = Get-Item -LiteralPath $projLink -Force
+            Write-Host "projLink => $($it2.LinkType) $($it2.Target)"
+          }
+          Write-Host "target flutter.bat: $(Test-Path -LiteralPath (Join-Path $target 'bin\flutter.bat'))"
+          Write-Host "target dart.exe: $(Test-Path -LiteralPath (Join-Path $target 'bin\cache\dart-sdk\bin\dart.exe'))"
+          Write-Host "proj flutter.bat: $(Test-Path -LiteralPath 'C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm\flutter_sdk\bin\flutter.bat')"
           Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object { Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB)) }
-          Write-Host 'DONE-INSPECT'
+          Write-Host 'DONE-SDK-RESTORE'
 
