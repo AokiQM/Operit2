@@ -10,7 +10,7 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Relocate large dirs to D:
+      - name: Relocate large dirs to drive D
         shell: pwsh
         run: |
           $ErrorActionPreference='Continue'
