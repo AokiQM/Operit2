@@ -166,14 +166,23 @@ jobs:
           }
           if (-not $art) { throw "artifact $name not found" }
           $zip = Join-Path $env:RUNNER_TEMP "operit-runtime-$runId.zip"
-          for ($i = 1; $i -le 10; $i++) {
-            try {
-              Write-Host "downloading artifact $($art.id) attempt $i"
-              Invoke-WebRequest -Uri $art.archive_download_url -Headers $headers -OutFile $zip -TimeoutSec 600
-              if (Test-Path $zip) { break }
-            } catch {
-              Write-Host "download attempt $i failed: $($_.Exception.Message)"
-              Remove-Item $zip -ErrorAction SilentlyContinue
+          Remove-Item $zip -ErrorAction SilentlyContinue
+          $curl = (Get-Command curl.exe -ErrorAction SilentlyContinue).Source
+          $token = "${{ github.token }}"
+          for ($i = 1; $i -le 8; $i++) {
+            Write-Host "downloading artifact $($art.id) attempt $i"
+            if ($curl) {
+              & $curl -L --fail --connect-timeout 20 --speed-time 30 --speed-limit 500 --max-time 240 -C - -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" -s -S -o $zip $art.archive_download_url
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $zip)) { break }
+              Write-Host "curl attempt $i exit $LASTEXITCODE"
+            } else {
+              try {
+                Invoke-WebRequest -Uri $art.archive_download_url -Headers $headers -OutFile $zip -TimeoutSec 240
+                if (Test-Path $zip) { break }
+              } catch {
+                Write-Host "download attempt $i failed: $($_.Exception.Message)"
+                Remove-Item $zip -ErrorAction SilentlyContinue
+              }
             }
             Start-Sleep -Seconds 5
           }
