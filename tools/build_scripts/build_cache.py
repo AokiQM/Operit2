@@ -86,10 +86,12 @@ def incremental_roots(repo_root: Path) -> list[Path]:
         "apps/flutter/native/operit-flutter-bridge/target", "target",
     )]
     found = []
+    # Self-hosted CI may keep Cargo output on a larger volume via junctions.
+    allow_redirected = os.environ.get("OPERIT_ALLOW_REDIRECTED_CARGO_TARGET") == "1"
     for root in roots:
         if not root.is_dir():
             continue
-        if root.resolve() != repo_root.resolve() / root.relative_to(repo_root):
+        if not allow_redirected and root.resolve() != repo_root.resolve() / root.relative_to(repo_root):
             raise ValueError(f"Cargo output root is redirected: {root}")
         for directory, children, _ in os.walk(root, followlinks=False):
             current = Path(directory)
@@ -98,7 +100,7 @@ def incremental_roots(repo_root: Path) -> list[Path]:
                            and not is_redirected(current / name)]
             if current.name == "incremental":
                 if current.parent.name in {"debug", "release"}:
-                    if not current.resolve().is_relative_to(repo_root.resolve()):
+                    if not allow_redirected and not current.resolve().is_relative_to(repo_root.resolve()):
                         raise ValueError(f"Cache escapes repository: {current}")
                     found.append(current)
                 children.clear()
