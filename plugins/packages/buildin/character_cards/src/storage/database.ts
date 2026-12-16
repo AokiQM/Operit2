@@ -22,7 +22,7 @@ import type {
   CharacterRepositoryOwner,
 } from "../canonical";
 import { RepositorySession } from "../repository";
-import { createMemorySpace, normalizeMemoryRecallSettings } from "./state";
+import { createMemorySpace, normalizeMemoryRecallSettings, normalizeMemorySearchConfig } from "./state";
 import { initializeCharacterStorage } from "./initialization";
 import { readNextAutoSaveRun } from "./device-schedule";
 import { migrateCharacterAvatars } from "./avatars";
@@ -46,7 +46,6 @@ import {
   assertString,
   assertTag,
   normalizeMemorySettings,
-  assertSearchConfig,
   requireId,
 } from "../validation";
 import { userDocumentPath } from "./state";
@@ -315,11 +314,7 @@ export class DatabaseCharacterRepository implements CharacterRepositoryOwner {
 
   /** Reads only the selected owner's search weights and mode. */
   readMemorySearchConfig(ownerKey: string): Promise<MemorySearchConfig> {
-    return this.readOwnerMetadata(ownerKey, (row) => {
-      const config = row.searchConfig;
-      assertSearchConfig(config);
-      return config;
-    });
+    return this.readOwnerMetadata(ownerKey, (row) => normalizeMemorySearchConfig(row.searchConfig));
   }
 
   /** Reads global memory preferences without loading memory bodies. */
