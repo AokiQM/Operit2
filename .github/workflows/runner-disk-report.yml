@@ -10,23 +10,54 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Check toolchain
+      - name: Disk fix and relocate
         shell: pwsh
         run: |
-          '=== where link ==='
-          where.exe link 2>$null
-          where.exe link.exe 2>$null
-          '=== vswhere ==='
-          $vs='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
-          Test-Path $vs
-          if (Test-Path $vs) { & $vs -all -products * -property installationPath }
-          '=== VS dirs ==='
-          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio','C:\Program Files (x86)\Microsoft Visual Studio' -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
-          '=== find link.exe ==='
-          Get-ChildItem 'C:\Program Files','C:\Program Files (x86)' -Recurse -Depth 8 -Filter link.exe -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object { $_.FullName }
-          '=== Windows Kits ==='
-          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Lib' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
-          '=== rustup ==='
-          & C:\Users\k\.cargo\bin\rustup.exe show 2>$null
-          '=== where gcc ==='
-          where.exe gcc 2>$null
+          $ErrorActionPreference = 'Continue'
+          function Show-Disks {
+            Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object {
+              Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB))
+            }
+          }
+          '=== BEFORE ==='
+          Show-Disks
+          function Move-ToReloc([string]$src, [string]$dst) {
+            if (-not (Test-Path -LiteralPath $src)) { Write-Host "skip missing: $src"; return }
+            $item = Get-Item -LiteralPath $src -Force
+            if ($item.LinkType) { Write-Host "already link: $src -> $($item.Target)"; return }
+            $parent = Split-Path -Parent $dst
+            New-Item -ItemType Directory -Force -Path $parent | Out-Null
+            Write-Host "moving $src -> $dst"
+            & robocopy $src $dst /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            $code = $LASTEXITCODE
+            Write-Host "robocopy exit $code"
+            if ($code -ge 8) { Write-Host "ROBOCOPY FAILED for $src"; return }
+            if (Test-Path -LiteralPath $src) { Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath $src) { Write-Host "cannot remove old $src"; return }
+            New-Item -ItemType Junction -Path $src -Target $dst | Out-Null
+            Write-Host "junction created: $src -> $dst"
+          }
+          foreach ($t in @($env:TEMP, 'C:\Windows\Temp')) {
+            if (Test-Path -LiteralPath $t) {
+              Write-Host "cleaning $t"
+              Get-ChildItem -LiteralPath $t -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          foreach ($c in @("$env:LOCALAPPDATA\npm-cache", "$env:APPDATA\npm-cache", "$env:LOCALAPPDATA\pip\cache")) {
+            if (Test-Path -LiteralPath $c) { Write-Host "removing $c"; Remove-Item -LiteralPath $c -Recurse -Force -ErrorAction SilentlyContinue }
+          }
+          Move-ToReloc 'C:\Users\k\.gradle' 'D:\reloc\gradle'
+          Move-ToReloc 'C:\Users\k\.cargo' 'D:\reloc\cargo'
+          Move-ToReloc 'C:\Users\k\AppData\Local\pnpm' 'D:\reloc\pnpm'
+          Move-ToReloc 'C:\actions-runner\_work\Operit2\Operit2\core\target' 'D:\reloc\operit-target'
+          Move-ToReloc 'C:\actions-runner\_work\Operit2\Operit2\emsdk-cache' 'D:\reloc\operit-emsdk'
+          Move-ToReloc 'C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm' 'D:\reloc\operit-fvm'
+          '=== AFTER ==='
+          Show-Disks
+          '=== links ==='
+          foreach ($p in @('C:\Users\k\.gradle','C:\Users\k\.cargo','C:\Users\k\AppData\Local\pnpm','C:\actions-runner\_work\Operit2\Operit2\core\target','C:\actions-runner\_work\Operit2\Operit2\emsdk-cache','C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm')) {
+            $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+            if ($i) { Write-Host "$p => $($i.LinkType) $($i.Target)" } else { Write-Host "$p missing" }
+          }
+          Write-Host 'DONE-DISK-FIX'
+
