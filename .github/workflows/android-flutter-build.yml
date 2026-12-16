@@ -132,6 +132,14 @@ jobs:
           git config --global http.lowSpeedLimit 0
           git config --global http.lowSpeedTime 600
           git config --global core.compression 0
+          $urlCfgs = & git config --global --get-regexp '^url\.' 2>$null
+          if ($urlCfgs) {
+            foreach ($line in $urlCfgs) {
+              $k = ($line -split ' ')[0]
+              Write-Host "clearing git url rewrite: $k"
+              & git config --global --unset-all $k 2>$null
+            }
+          }
           foreach ($d in @('C:\Program Files\Git\bin')) {
             if (Test-Path $d) { $d | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
           }
