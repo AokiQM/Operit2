@@ -10,75 +10,25 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH
-      - name: Audit and relocate build dirs to E
+      - name: Diagnose Android SDK
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          Set-Location 'C:\'
-          function Show-Free {
-            Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object { Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB)) }
-          }
-          function Show-Dir($p) {
-            if (-not (Test-Path -LiteralPath $p)) { Write-Host "MISSING $p"; return }
-            $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
-            $link = if ($it -and $it.LinkType) { $it.LinkType + '->' + $it.Target } else { 'dir' }
-            $sum = 0
-            try { $sum = (Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } catch {}
-            Write-Host ("SIZE {0,8:N2}GB  [{1}]  {2}" -f ($sum/1GB), $link, $p)
-          }
-          Write-Host '=== FREE before ==='
-          Show-Free
-          Write-Host '=== junk audit ==='
-          foreach ($d in @('C:\Windows\SoftwareDistribution\Download','C:\Windows\Temp','C:\Windows.old','C:\ProgramData\Package Cache','C:\Users\k\AppData\Local\Temp','C:\Users\k\AppData\Local\npm-cache','C:\Users\k\AppData\Local\pip','C:\Android','C:\actions-runner\_work\_tool')) { Show-Dir $d }
-          Write-Host '=== cleanup junk ==='
-          foreach ($d in @('C:\Windows\SoftwareDistribution\Download','C:\Windows\Temp')) { Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
-          Get-ChildItem -LiteralPath 'C:\Users\k\AppData\Local\Temp' -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Write-Host '=== migrate to E ==='
-          $ws = 'C:\actions-runner\_work\Operit2\Operit2'
-          New-Item -ItemType Directory -Force -Path 'E:\reloc\ws' | Out-Null
-          function Move-AndLink($rel, $name) {
-            $src = Join-Path $ws $rel
-            $dst = Join-Path 'E:\reloc\ws' $name
-            if (Test-Path -LiteralPath $src) {
-              $it = Get-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
-              if ($it -and $it.LinkType) {
-                Write-Host "existing link $rel -> $($it.Target); removing link"
-                cmd /c rmdir "$src" | Out-Null
-              } else {
-                New-Item -ItemType Directory -Force -Path $dst | Out-Null
-                & robocopy $src $dst /E /MOVE /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP /XJ | Out-Null
-                $rc = $LASTEXITCODE
-                Write-Host "moved $rel robocopy=$rc"
-                if (Test-Path -LiteralPath $src) { cmd /c rmdir /s /q "$src" | Out-Null; Write-Host "cleaned leftover $rel" }
+          Get-PSDrive C,D,E | ForEach-Object { Write-Host ("{0} free {1:N1}GB" -f $_.Root, ($_.Free/1GB)) }
+          $base = 'C:\Android\android-sdk'
+          foreach ($sub in @('ndk','platforms','build-tools','cmake','cmdline-tools','platform-tools')) {
+            $p = Join-Path $base $sub
+            if (Test-Path $p) {
+              Get-ChildItem $p -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $sp = Join-Path $_.FullName 'source.properties'
+                $files = Get-ChildItem $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue
+                $cnt = $files.Count
+                $sz = ($files | Measure-Object Length -Sum).Sum
+                Write-Host ("{0}  hasProps={1} files={2} size={3:N2}GB" -f $_.FullName, (Test-Path $sp), $cnt, ($sz/1GB))
+                if (Test-Path $sp) { Get-Content $sp -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Host ("   " + $_) } }
               }
-            }
-            New-Item -ItemType Directory -Force -Path $dst | Out-Null
-            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $src) | Out-Null
-            if (-not (Test-Path -LiteralPath $src)) {
-              New-Item -ItemType Junction -Path $src -Target $dst | Out-Null
-              Write-Host "linked $rel -> $dst"
-            }
+            } else { Write-Host "missing $p" }
           }
-          Move-AndLink 'core\target' 'core-target'
-          Move-AndLink 'apps\flutter\native\operit-flutter-bridge\target' 'bridge-target'
-          Move-AndLink 'apps\cli\target' 'cli-target'
-          Move-AndLink 'target' 'root-target'
-          Move-AndLink 'apps\flutter\app\build' 'app-build'
-          Move-AndLink 'apps\flutter\app\android\build' 'android-build'
-          Move-AndLink 'apps\flutter\app\android\app\build' 'android-app-build'
-          Move-AndLink 'apps\flutter\app\android\.cxx' 'android-cxx'
-          Move-AndLink 'apps\flutter\app\android\app\.cxx' 'android-app-cxx'
-          Move-AndLink 'apps\flutter\app\android\.gradle' 'android-gradle'
-          Write-Host '=== checks ==='
-          foreach ($rel in @('core\target','apps\flutter\native\operit-flutter-bridge\target','apps\flutter\app\build','apps\flutter\app\android\build')) {
-            $p = Join-Path $ws $rel
-            $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
-            Write-Host ("CHECK {0} link={1} target={2}" -f $rel, ($it.LinkType), ($it.Target))
-          }
-          Write-Host "git: $(Test-Path (Join-Path $ws '.git'))"
-          Write-Host "flutter.bat: $(Test-Path (Join-Path $ws 'apps\flutter\app\.fvm\flutter_sdk\bin\flutter.bat'))"
-          Write-Host "emsdk: $(Test-Path (Join-Path $ws 'emsdk-cache\emsdk-main'))"
-          Write-Host '=== FREE after ==='
-          Show-Free
-          Write-Host 'DONE-RELOCATE'
+          Write-Host "ANDROID_HOME=$env:ANDROID_HOME ANDROID_SDK_ROOT=$env:ANDROID_SDK_ROOT"
+          Write-Host 'DONE-DIAG'
           $global:LASTEXITCODE = 0
