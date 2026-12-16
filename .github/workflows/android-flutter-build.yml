@@ -252,10 +252,61 @@ jobs:
           exit 1
 
       - name: Install Rust
+        if: inputs.runner != 'self-hosted'
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
           targets: aarch64-linux-android
+
+      - name: Install Rust (self-hosted mirror)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ env.RUST_TOOLCHAIN_VERSION }}'
+          $candidates = @(
+            @{ dist = 'https://rsproxy.cn'; update = 'https://rsproxy.cn/rustup' },
+            @{ dist = 'https://mirrors.ustc.edu.cn/rust-static'; update = 'https://mirrors.ustc.edu.cn/rust-static/rustup' },
+            @{ dist = 'https://mirrors.tuna.tsinghua.edu.cn/rustup'; update = 'https://mirrors.tuna.tsinghua.edu.cn/rustup/rustup' }
+          )
+          $chosen = $null
+          $init = Join-Path $env:RUNNER_TEMP 'rustup-init.exe'
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            foreach ($c in $candidates) {
+              Remove-Item $init -ErrorAction SilentlyContinue
+              $url = $c.dist + '/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
+              for ($i = 1; $i -le 3; $i++) {
+                try {
+                  Write-Host "downloading rustup-init from $url attempt $i"
+                  Invoke-WebRequest -Uri $url -OutFile $init -TimeoutSec 90
+                  if (Test-Path $init) { break }
+                } catch {
+                  Write-Host "rustup-init download failed: $($_.Exception.Message)"
+                  Remove-Item $init -ErrorAction SilentlyContinue
+                  Start-Sleep -Seconds 5
+                }
+              }
+              if (Test-Path $init) { $chosen = $c; break }
+            }
+            if ($null -eq $chosen) { throw 'rustup-init download failed from all mirrors' }
+            $env:RUSTUP_DIST_SERVER = $chosen.dist
+            $env:RUSTUP_UPDATE_ROOT = $chosen.update
+            & $init -y --default-toolchain $version --profile minimal --target aarch64-linux-android
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init exited $LASTEXITCODE" }
+            $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+            $cargoBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            $env:Path = "$cargoBin;$env:Path"
+          }
+          if ($null -ne $chosen) {
+            "RUSTUP_DIST_SERVER=$($chosen.dist)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "RUSTUP_UPDATE_ROOT=$($chosen.update)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+          rustup toolchain install $version --profile minimal --target aarch64-linux-android
+          if ($LASTEXITCODE -ne 0) { throw "rustup toolchain install exited $LASTEXITCODE" }
+          rustup default $version
+          rustup target add aarch64-linux-android --toolchain $version
+          rustc --version
+          cargo --version
 
       - name: Install Android build toolchain
         shell: pwsh
