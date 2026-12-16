@@ -7,6 +7,9 @@ jobs:
   report:
     runs-on: self-hosted
     steps:
+      - name: Add pwsh7 to PATH
+        shell: cmd
+        run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
       - name: Report disk
         shell: pwsh
         run: |
