@@ -30,7 +30,7 @@ jobs:
             if (-not (Test-Path -LiteralPath $src)) { "skip missing $src"; continue }
             $attr=(Get-Item -LiteralPath $src -Force).Attributes
             if ($attr -band [IO.FileAttributes]::ReparsePoint) { "skip link $src"; continue }
-            try { Rename-Item -LiteralPath $src -NewName ($leaf+'.relocating') -ErrorAction Stop } catch { "skip locked $src: $($_.Exception.Message)"; continue }
+            try { Rename-Item -LiteralPath $src -NewName ($leaf+'.relocating') -ErrorAction Stop } catch { "skip locked ${src}: $($_.Exception.Message)"; continue }
             New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
             & robocopy $tmp $dst /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /MT:8 | Out-Null
             $rc=$LASTEXITCODE
