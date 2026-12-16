@@ -29,32 +29,6 @@ jobs:
         shell: bash
 
     steps:
-      - name: Setup MSVC environment (self-hosted)
-        if: inputs.runner == 'self-hosted'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $vc = ''
-          $vsw = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
-          if (Test-Path $vsw) {
-            $inst = & $vsw -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-            if ($inst) { $cand = Join-Path $inst 'VC\Auxiliary\Build\vcvars64.bat'; if (Test-Path $cand) { $vc = $cand } }
-          }
-          if (-not $vc) {
-            $found = Get-ChildItem 'C:\Program Files (x86)\Microsoft Visual Studio','C:\Program Files\Microsoft Visual Studio','C:\BuildTools' -Recurse -Depth 7 -Filter vcvars64.bat -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) { $vc = $found.FullName }
-          }
-          if (-not $vc) { throw 'vcvars64.bat not found (VS Build Tools missing?)' }
-          Write-Host "loading MSVC env from $vc"
-          $envLines = & cmd /c "`"$vc`" x64 >nul && set"
-          foreach ($ln in $envLines) {
-            if ($ln -match '^([^=]+)=(.*)$') {
-              "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-            }
-          }
-          $link = Get-Command link.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($link) { Write-Host "linker: $($link.Source)" } else { Write-Host "WARNING: link.exe not on PATH after vcvars" }
-
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -121,6 +95,33 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -Command "'PSExecutionPolicyPreference=Bypass' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8"
           powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $p=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_WORKSPACE '..\pwsh7')); $exe=Join-Path $p 'pwsh.exe'; if (-not (Test-Path $exe)) { $zip=Join-Path $env:RUNNER_TEMP 'pwsh7.zip'; $urls=@('https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.zip','https://ghproxy.net/https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.zip','https://gh-proxy.com/https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.zip'); $ok=$false; foreach($u in $urls){ for($i=1;$i -le 3;$i++){ try { Write-Host ('downloading ' + $u + ' attempt ' + $i); Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $zip -TimeoutSec 600; $ok=$true; break } catch { Write-Host ('fail: ' + $_.Exception.Message); Start-Sleep -Seconds 5 } }; if($ok){break} }; if(-not $ok){ throw 'pwsh download failed' }; New-Item -ItemType Directory -Force -Path $p | Out-Null; Expand-Archive -Path $zip -DestinationPath $p -Force }; if (-not (Test-Path $exe)) { throw 'pwsh extract failed' }; $p | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8; & $exe -NoProfile -Command 'Write-Output $PSVersionTable.PSVersion.ToString()'"
+
+      - name: Setup MSVC environment (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vc = ''
+          $vsw = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          if (Test-Path $vsw) {
+            $inst = & $vsw -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($inst) { $cand = Join-Path $inst 'VC\Auxiliary\Build\vcvars64.bat'; if (Test-Path $cand) { $vc = $cand } }
+          }
+          if (-not $vc) {
+            $found = Get-ChildItem 'C:\Program Files (x86)\Microsoft Visual Studio','C:\Program Files\Microsoft Visual Studio','C:\BuildTools' -Recurse -Depth 7 -Filter vcvars64.bat -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $vc = $found.FullName }
+          }
+          if (-not $vc) { throw 'vcvars64.bat not found (VS Build Tools missing?)' }
+          Write-Host "loading MSVC env from $vc"
+          $envLines = & cmd /c "`"$vc`" x64 >nul && set"
+          foreach ($ln in $envLines) {
+            if ($ln -match '^([^=]+)=(.*)$') {
+              "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          $link = Get-Command link.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($link) { Write-Host "linker: $($link.Source)" } else { Write-Host "WARNING: link.exe not on PATH after vcvars" }
+
 
       - name: Tune git transport (self-hosted)
         if: inputs.runner == 'self-hosted'
