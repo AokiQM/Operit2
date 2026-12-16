@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build-android-runtime:
@@ -134,10 +135,48 @@ jobs:
           throw 'self-hosted checkout failed after 20 attempts'
 
       - name: Download Android terminal runtime
+        if: inputs.runner != 'self-hosted'
         uses: actions/download-artifact@v4
         with:
           name: operit2-android-runtime-${{ github.sha }}
           path: apps/flutter/app/android/app/src/main
+
+      - name: Download Android terminal runtime (self-hosted, retry)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $repo = "${{ github.repository }}"
+          $runId = "${{ github.run_id }}"
+          $name = "operit2-android-runtime-${{ github.sha }}"
+          $dest = "apps/flutter/app/android/app/src/main"
+          $headers = @{ Authorization = "Bearer ${{ github.token }}"; Accept = "application/vnd.github+json" }
+          $art = $null
+          for ($i = 1; $i -le 10; $i++) {
+            try {
+              $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/actions/runs/$runId/artifacts?per_page=100" -Headers $headers -TimeoutSec 60
+              $art = $r.artifacts | Where-Object { $_.name -eq $name } | Select-Object -First 1
+            } catch { Write-Host "list artifacts attempt $i failed: $($_.Exception.Message)" }
+            if ($art) { break }
+            Start-Sleep -Seconds 5
+          }
+          if (-not $art) { throw "artifact $name not found" }
+          $zip = Join-Path $env:RUNNER_TEMP "operit-runtime-$runId.zip"
+          for ($i = 1; $i -le 10; $i++) {
+            try {
+              Write-Host "downloading artifact $($art.id) attempt $i"
+              Invoke-WebRequest -Uri $art.archive_download_url -Headers $headers -OutFile $zip -TimeoutSec 600
+              if (Test-Path $zip) { break }
+            } catch {
+              Write-Host "download attempt $i failed: $($_.Exception.Message)"
+              Remove-Item $zip -ErrorAction SilentlyContinue
+            }
+            Start-Sleep -Seconds 5
+          }
+          if (-not (Test-Path $zip)) { throw "artifact download failed" }
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          Write-Host "runtime artifact extracted to $dest"
 
       - name: Install bootstrap Dart
         uses: dart-lang/setup-dart@v1
