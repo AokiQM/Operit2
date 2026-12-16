@@ -10,37 +10,23 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Relocate large dirs to drive D
+      - name: Check toolchain
         shell: pwsh
         run: |
-          $ErrorActionPreference='Continue'
-          function FreeGb { [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,2) }
-          'free before: ' + (FreeGb)
-          $pairs = @(
-            @('C:\Users\k\Downloads','D:\reloc\Downloads'),
-            @('C:\Users\k\Documents','D:\reloc\Documents'),
-            @('C:\Users\k\fvm','D:\reloc\fvm'),
-            @('C:\Users\k\.rustup','D:\reloc\rustup'),
-            @('C:\Users\k\.pub-cache','D:\reloc\pub-cache'),
-            @('C:\Users\k\Videos','D:\reloc\Videos')
-          )
-          if (Get-Process -Name 'Roblox*' -ErrorAction SilentlyContinue) { 'Roblox running, skip Roblox' } else { $pairs += ,@('C:\Users\k\AppData\Local\Roblox','D:\reloc\Roblox') }
-          foreach ($p in $pairs) {
-            $src=$p[0]; $dst=$p[1]; $leaf=Split-Path $src -Leaf; $tmp=$src+'.relocating'
-            if (-not (Test-Path -LiteralPath $src)) { "skip missing $src"; continue }
-            $attr=(Get-Item -LiteralPath $src -Force).Attributes
-            if ($attr -band [IO.FileAttributes]::ReparsePoint) { "skip link $src"; continue }
-            try { Rename-Item -LiteralPath $src -NewName ($leaf+'.relocating') -ErrorAction Stop } catch { "skip locked ${src}: $($_.Exception.Message)"; continue }
-            New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
-            & robocopy $tmp $dst /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /MT:8 | Out-Null
-            $rc=$LASTEXITCODE
-            if (Test-Path -LiteralPath $tmp) {
-              & robocopy $dst $tmp /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-              Rename-Item -LiteralPath $tmp -NewName $leaf -ErrorAction SilentlyContinue
-              "incomplete ($rc), restored $src"
-            } else {
-              & cmd /c mklink /J "$src" "$dst" | Out-Null
-              "moved+junction $src -> $dst (rc=$rc)"
-            }
-          }
-          'free after: ' + (FreeGb)
+          '=== where link ==='
+          where.exe link 2>$null
+          where.exe link.exe 2>$null
+          '=== vswhere ==='
+          $vs='C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          Test-Path $vs
+          if (Test-Path $vs) { & $vs -all -products * -property installationPath }
+          '=== VS dirs ==='
+          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio','C:\Program Files (x86)\Microsoft Visual Studio' -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+          '=== find link.exe ==='
+          Get-ChildItem 'C:\Program Files','C:\Program Files (x86)' -Recurse -Depth 8 -Filter link.exe -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object { $_.FullName }
+          '=== Windows Kits ==='
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Lib' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+          '=== rustup ==='
+          & C:\Users\k\.cargo\bin\rustup.exe show 2>$null
+          '=== where gcc ==='
+          where.exe gcc 2>$null
