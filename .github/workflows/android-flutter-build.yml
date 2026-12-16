@@ -232,6 +232,24 @@ jobs:
           $runId = "${{ github.run_id }}"
           $name = "operit2-android-runtime-${{ github.sha }}"
           $dest = "apps/flutter/app/android/app/src/main"
+          $work = $env:GITHUB_WORKSPACE
+          $tree = ''
+          try { $tree = (& git -C $work rev-parse 'HEAD:tools/runtime/android' 2>$null).Trim() } catch {}
+          $marker = Join-Path $work ".ci-tools/runtime-cache/$tree.ok"
+          $need = @(
+            'apps/flutter/app/android/app/src/main/jniLibs/arm64-v8a/libbash.so',
+            'apps/flutter/app/android/app/src/main/jniLibs/arm64-v8a/liboperit_busybox.so',
+            'apps/flutter/app/android/app/src/main/jniLibs/arm64-v8a/liboperit_loader.so',
+            'apps/flutter/app/android/app/src/main/jniLibs/arm64-v8a/liboperit_proot.so',
+            'apps/flutter/app/android/app/src/main/assets/android-runtime/arm64-v8a/rootfs.tar.gz.bin',
+            'apps/flutter/app/android/app/src/main/assets/android-runtime/arm64-v8a/rootfs.tar.gz.bin.sha256'
+          )
+          $haveAll = $true
+          foreach ($rel in $need) { $fp = Join-Path $work $rel; if (-not (Test-Path -LiteralPath $fp) -or ((Get-Item -LiteralPath $fp).Length -le 0)) { $haveAll = $false } }
+          if ($tree -and (Test-Path -LiteralPath $marker) -and $haveAll) {
+            Write-Host "runtime artifact already extracted for tree $tree; skipping download"
+            exit 0
+          }
           $headers = @{ Authorization = "Bearer ${{ github.token }}"; Accept = "application/vnd.github+json" }
           $art = $null
           for ($i = 1; $i -le 10; $i++) {
@@ -267,6 +285,7 @@ jobs:
           if (-not (Test-Path $zip)) { throw "artifact download failed" }
           Expand-Archive -Path $zip -DestinationPath $dest -Force
           Write-Host "runtime artifact extracted to $dest"
+          if ($tree) { New-Item -ItemType Directory -Force -Path (Split-Path -Parent $marker) | Out-Null; Set-Content -LiteralPath $marker -Value $tree -Encoding ascii }
 
       - name: Install bootstrap Dart
         uses: dart-lang/setup-dart@v1
@@ -398,10 +417,15 @@ jobs:
             "RUSTUP_DIST_SERVER=$($chosen.dist)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             "RUSTUP_UPDATE_ROOT=$($chosen.update)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
-          rustup toolchain install $version --profile minimal --target aarch64-linux-android
-          if ($LASTEXITCODE -ne 0) { throw "rustup toolchain install exited $LASTEXITCODE" }
-          rustup default $version
-          rustup target add aarch64-linux-android --toolchain $version
+          $rustStd = Join-Path $env:USERPROFILE ".rustup\toolchains\$version-x86_64-pc-windows-msvc\lib\rustlib\aarch64-linux-android"
+          if (Test-Path -LiteralPath $rustStd) {
+            Write-Host "rust toolchain $version with aarch64-linux-android already installed; skipping rustup network step"
+          } else {
+            rustup toolchain install $version --profile minimal --target aarch64-linux-android
+            if ($LASTEXITCODE -ne 0) { throw "rustup toolchain install exited $LASTEXITCODE" }
+            rustup default $version
+            rustup target add aarch64-linux-android --toolchain $version
+          }
           if (-not $env:RUSTUP_DIST_SERVER) { $env:RUSTUP_DIST_SERVER = 'https://rsproxy.cn'; $env:RUSTUP_UPDATE_ROOT = 'https://rsproxy.cn/rustup' }
           "RUSTUP_TOOLCHAIN=$version-x86_64-pc-windows-msvc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           rustc --version
