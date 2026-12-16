@@ -153,7 +153,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $vars = @{
             'npm_config_registry' = 'https://registry.npmmirror.com'
-            'NPM_CONFIG_REGISTRY' = 'https://registry.npmmirror.com'
             'COREPACK_NPM_REGISTRY' = 'https://registry.npmmirror.com'
             'PUB_HOSTED_URL' = 'https://pub.flutter-io.cn'
             'FLUTTER_STORAGE_BASE_URL' = 'https://storage.flutter-io.cn'
