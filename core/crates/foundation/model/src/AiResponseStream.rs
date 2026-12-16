@@ -119,7 +119,9 @@ impl AiResponseState {
                             || existing.toolCallId != part.toolCallId
                             || existing.toolName != part.toolName)
                     {
-                        return Err("A completed tool call cannot change".into());
+                        // A completed tool call is immutable; relays sometimes send a late
+                        // duplicate snapshot after completion. Ignore it instead of failing.
+                        return Ok(());
                     }
                     let sequence = existing.sequence;
                     *existing = part.clone();
@@ -140,7 +142,7 @@ impl AiResponseState {
                         return Err("Message part kind changed".into());
                     }
                     if *kind == MessagePartKind::ToolCall && !existing.incomplete {
-                        return Err("Completed tool arguments cannot change".into());
+                        return Ok(());
                     }
                     if (existing.sequence as usize) < self.committedParts {
                         return Err("A committed text part cannot change".into());
