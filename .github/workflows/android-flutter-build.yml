@@ -482,6 +482,55 @@ jobs:
             throw "Android bindgen libclang was not prepared at $libclang"
           }
 
+      - name: Prepare rusty_v8 prebuilt lib (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '152.2.0'
+          $file = 'rusty_v8_release_x86_64-pc-windows-msvc.lib.gz'
+          $dir = Join-Path $env:USERPROFILE '.rusty_v8_cache'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $dest = Join-Path $dir $file
+          $min = 10MB
+          if (Test-Path -LiteralPath $dest) {
+            if ((Get-Item -LiteralPath $dest).Length -gt $min) {
+              Write-Host "rusty_v8 cached: $((Get-Item -LiteralPath $dest).Length) bytes"
+            } else { Remove-Item -LiteralPath $dest -Force }
+          }
+          if (-not (Test-Path -LiteralPath $dest)) {
+            $raw = "https://github.com/denoland/rusty_v8/releases/download/v$version/$file"
+            $cands = @(
+              "https://ghfast.top/$raw",
+              "https://gh-proxy.com/$raw",
+              "https://ghproxy.net/$raw",
+              "https://ghproxy.cc/$raw",
+              "https://github.moeyy.xyz/$raw",
+              "https://gh.llkk.cc/$raw",
+              $raw
+            )
+            $ok = $false
+            foreach ($u in $cands) {
+              for ($i = 1; $i -le 2; $i++) {
+                Write-Host "downloading rusty_v8: $u attempt $i"
+                & curl.exe -fL --retry 2 --connect-timeout 30 --max-time 600 -o $dest $u
+                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $dest) -and (Get-Item -LiteralPath $dest).Length -gt $min) {
+                  $fs = [IO.File]::OpenRead($dest)
+                  $b1 = $fs.ReadByte(); $b2 = $fs.ReadByte()
+                  $fs.Close()
+                  if ($b1 -eq 0x1f -and $b2 -eq 0x8b) { $ok = $true; break }
+                }
+                Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+              }
+              if ($ok) { break }
+            }
+            if (-not $ok) { throw 'rusty_v8 prebuilt lib download failed from all mirrors' }
+            Write-Host "rusty_v8 downloaded: $((Get-Item -LiteralPath $dest).Length) bytes"
+          }
+          "RUSTY_V8_ARCHIVE=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $global:LASTEXITCODE = 0
+          exit 0
+
       - name: Generate self-signed release keystore
         shell: pwsh
         run: |
