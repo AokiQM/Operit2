@@ -3,7 +3,7 @@ import type { Storage } from "../../../../../types/v201/storage";
 import type { DocumentChunk, Memory, MemoryAutoSaveStatus, MemoryGraph, MemoryImportResult, MemoryJobState, MemoryLink, MemoryLinkUpdate, MemoryLinkValues, MemoryRebuildProgress, MemorySearchConfig, MemorySearchDebug, MemorySearchOptions, MemorySettings, MemorySpace, MemoryValues } from "../model";
 import { uuid } from "../identity";
 import { assertMemory, assertMemoryValues, assertObject, assertMemorySettings, normalizeMemorySettings, assertNumber, assertSearchConfig, assertSearchOptions, assertString, normalizeNames, requireId, requireName } from "../validation";
-import { assertMemorySpace, createMemorySpace } from "./state";
+import { assertMemorySpace, createMemorySpace, normalizeMemorySearchConfig } from "./state";
 import { clone, equal, storedValue } from "./records";
 import { CharacterMemoryDatabase } from "./memory";
 import type { ObjectMutation } from "./memory";
@@ -48,6 +48,7 @@ export class DatabaseMemoryRepository {
     const entry = await this.memoryDatabase.get<Owner>("owners", requireId(ownerKey, "memory owner"));
     if (entry === null) return null;
     entry.value.settings = normalizeMemorySettings(entry.value.settings);
+    entry.value.searchConfig = normalizeMemorySearchConfig(entry.value.searchConfig);
     // A non-zero value can only be a legacy write; the live cursor lives in device-local storage.
     const stored = entry.value.settings.nextAutoSaveRunAtMs;
     entry.value.settings.nextAutoSaveRunAtMs = stored > 0 ? stored : await readNextAutoSaveRun(ownerKey);
