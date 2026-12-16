@@ -87,6 +87,7 @@ jobs:
       RUST_TOOLCHAIN_VERSION: 1.95.0
       FVM_VERSION: 4.3.0
       CACHE_ON_FAILURE: "true"
+      OPERIT_ALLOW_REDIRECTED_CARGO_TARGET: ${{ inputs.runner == 'self-hosted' && '1' || '0' }}
 
     steps:
       - name: Ensure PowerShell 7 (self-hosted)
