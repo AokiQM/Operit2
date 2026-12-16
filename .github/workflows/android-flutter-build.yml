@@ -154,7 +154,7 @@ jobs:
           $vars = @{
             'npm_config_registry' = 'https://registry.npmmirror.com'
             'COREPACK_NPM_REGISTRY' = 'https://registry.npmmirror.com'
-            'PUB_HOSTED_URL' = 'https://pub.flutter-io.cn'
+            'PUB_HOSTED_URL' = 'https://pub.dev'
             'FLUTTER_STORAGE_BASE_URL' = 'https://storage.flutter-io.cn'
             'PIP_INDEX_URL' = 'https://pypi.tuna.tsinghua.edu.cn/simple'
           }
