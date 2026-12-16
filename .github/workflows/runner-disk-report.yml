@@ -7,13 +7,11 @@ jobs:
   report:
     runs-on: self-hosted
     steps:
-      - name: Add pwsh7 to PATH
-        shell: cmd
-        run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH
       - name: Diagnose Android SDK
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
+          Write-Host ("pwsh7 exists: " + (Test-Path 'C:\actions-runner\_work\pwsh7\pwsh.exe'))
           Get-PSDrive C,D,E | ForEach-Object { Write-Host ("{0} free {1:N1}GB" -f $_.Root, ($_.Free/1GB)) }
           $base = 'C:\Android\android-sdk'
           foreach ($sub in @('ndk','platforms','build-tools','cmake','cmdline-tools','platform-tools')) {
@@ -31,4 +29,3 @@ jobs:
           }
           Write-Host "ANDROID_HOME=$env:ANDROID_HOME ANDROID_SDK_ROOT=$env:ANDROID_SDK_ROOT"
           Write-Host 'DONE-DIAG'
-          $global:LASTEXITCODE = 0
