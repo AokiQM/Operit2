@@ -545,6 +545,32 @@ jobs:
           $global:LASTEXITCODE = 0
           exit 0
 
+      - name: Verify cargo cache and go offline (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          $cfg = Join-Path $cargoHome 'config.toml'
+          $text = if (Test-Path -LiteralPath $cfg) { Get-Content -Raw -LiteralPath $cfg } else { '' }
+          if ($text -notmatch 'timeout\s*=') {
+            Add-Content -Path $cfg -Value "`n[http]`ntimeout = 180`n`n[net]`nretry = 10`n" -Encoding utf8
+          }
+          'CARGO_HTTP_TIMEOUT=180' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          'CARGO_NET_RETRY=10' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $ok = $false
+          for ($i = 1; $i -le 4; $i++) {
+            Write-Host "cargo fetch attempt $i"
+            & cargo fetch --locked --manifest-path core/Cargo.toml
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            Start-Sleep -Seconds 5
+          }
+          if (-not $ok) { throw 'cargo fetch failed after retries' }
+          'CARGO_NET_OFFLINE=true' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host 'cargo cache ready (offline mode enabled for build)'
+          $global:LASTEXITCODE = 0
+          exit 0
+
       - name: Generate self-signed release keystore
         shell: pwsh
         run: |
