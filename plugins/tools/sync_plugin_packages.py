@@ -400,6 +400,11 @@ def _generate_plugin_sdk_types(repo_root: Path, *, dry_run: bool) -> None:
     core_root = repo_root / "core"
     sdk_source_root = core_root / "crates" / "plugin" / "sdk" / "src"
     declaration_root = repo_root / "plugins" / "types" / "v201"
+    sig_paths = [p for p in sdk_source_root.rglob("*") if p.is_file()]
+    signature = _compute_paths_signature(repo_root, sig_paths)
+    marker = repo_root / ".ci-tools" / "plugin-sdk-types.sig"
+    if not dry_run and declaration_root.is_dir() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == signature:
+        return
     _run_checked_command(
         [
             _platform_command("cargo"),
@@ -415,12 +420,29 @@ def _generate_plugin_sdk_types(repo_root: Path, *, dry_run: bool) -> None:
         dry_run=dry_run,
         env=_host_cargo_environment(),
     )
+    if not dry_run:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(signature, encoding="utf-8")
 
 
 # Requires the production loader and registration engine to accept every synchronized artifact.
 def _validate_plugin_packages(repo_root: Path, jobs: list[tuple[Path, Path]], *, dry_run: bool) -> None:
     if os.environ.get("OPERIT_LOCAL_PACKAGE_WITHOUT_TESTS") == "1":
         return
+    signature = None
+    marker = None
+    if not dry_run:
+        sig_paths = []
+        for _, output in jobs:
+            if output.is_dir():
+                sig_paths.extend(path for path in output.rglob("*") if path.is_file())
+        loader_src = repo_root / "core" / "crates" / "js-bridge" / "src"
+        if loader_src.is_dir():
+            sig_paths.extend(path for path in loader_src.rglob("*") if path.is_file())
+        signature = _compute_paths_signature(repo_root, sig_paths)
+        marker = repo_root / ".ci-tools" / "plugin-parse-gate.sig"
+        if marker.is_file() and marker.read_text(encoding="utf-8").strip() == signature:
+            return
     environment = _host_cargo_environment()
     environment.pop("CARGO_BUILD_TARGET", None)
     environment["OPERIT_PLUGIN_PARSE_INPUTS"] = json.dumps(
@@ -431,6 +453,9 @@ def _validate_plugin_packages(repo_root: Path, jobs: list[tuple[Path, Path]], *,
          "plugin_parse_gate", "--", "--include-ignored", "--nocapture", "--test-threads=1"],
         repo_root / "core", dry_run=dry_run, env=environment,
     )
+    if not dry_run and signature and marker:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(signature, encoding="utf-8")
 
 
 def _iter_signature_files(paths: list[Path]) -> list[Path]:
