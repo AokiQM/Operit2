@@ -10,31 +10,23 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Ensure pnpm store on D
+      - name: Inspect flutter sdk state
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $src = 'C:\Users\k\AppData\Local\pnpm'
-          $dst = 'D:\reloc\pnpm'
-          New-Item -ItemType Directory -Force -Path $dst | Out-Null
-          if (Test-Path -LiteralPath $src) {
-            $it = Get-Item -LiteralPath $src -Force
-            if ($it.LinkType) { Write-Host "already junction: $($it.Target)" }
-            else {
-              & robocopy $src $dst /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-              Write-Host "robocopy exit $LASTEXITCODE"
-              if (Test-Path -LiteralPath $src) { Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue }
-              if (Test-Path -LiteralPath $src) { Write-Host 'still exists, cannot junction' }
-              else { New-Item -ItemType Junction -Path $src -Target $dst | Out-Null; Write-Host 'junction created' }
-            }
-          } else {
-            New-Item -ItemType Junction -Path $src -Target $dst | Out-Null
-            Write-Host 'junction created (src missing before)'
-          }
+          Write-Host '=== D reloc operit-fvm ==='
+          Get-ChildItem 'D:\reloc\operit-fvm' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("{0} {1} {2}" -f $_.Name, $_.LinkType, ($_.Target -join ',')) }
+          Write-Host '=== flutter_sdk bin ==='
+          Test-Path 'D:\reloc\operit-fvm\flutter_sdk\bin\flutter.bat'
+          if (Test-Path 'D:\reloc\operit-fvm\flutter_sdk') { Get-ChildItem 'D:\reloc\operit-fvm\flutter_sdk' -Force | Select-Object -First 15 | ForEach-Object { $_.Name } }
+          Write-Host '=== fvm versions ==='
+          Get-ChildItem 'C:\Users\k\fvm' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("kfv {0} {1} {2}" -f $_.Name, $_.LinkType, ($_.Target -join ',')) }
+          Get-ChildItem 'C:\Users\k\fvm\versions' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("ver {0}" -f $_.Name) }
+          Test-Path 'C:\Users\k\fvm\versions\3.41.10-ohos-0.0.2-beta.operit.17\bin\flutter.bat'
+          Write-Host '=== workspace .fvm ==='
+          Get-ChildItem 'C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm' -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("ws {0} {1} {2}" -f $_.Name, $_.LinkType, ($_.Target -join ',')) }
+          Write-Host '=== fvm global dirs ==='
+          foreach ($d in @('C:\Users\k\fvm','C:\Users\k\fvm\versions','C:\Users\k\fvm\cache')) { if (Test-Path $d) { $it=Get-Item $d -Force; Write-Host "$d => $($it.LinkType) $($it.Target)" } else { Write-Host "$d missing" } }
           Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object { Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB)) }
-          foreach ($p in @('C:\Users\k\.gradle','C:\Users\k\.cargo','C:\Users\k\AppData\Local\pnpm','C:\actions-runner\_work\Operit2\Operit2\core\target','C:\actions-runner\_work\Operit2\Operit2\emsdk-cache','C:\actions-runner\_work\Operit2\Operit2\apps\flutter\app\.fvm')) {
-            $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
-            if ($i) { Write-Host "$p => $($i.LinkType) $($i.Target)" } else { Write-Host "$p missing" }
-          }
-          Write-Host 'DONE-PNPM-FIX'
+          Write-Host 'DONE-INSPECT'
 
