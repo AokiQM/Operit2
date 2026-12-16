@@ -7,17 +7,27 @@ jobs:
   report:
     runs-on: self-hosted
     steps:
-      - name: Probe machine resources
+      - name: Free C space
         shell: powershell
         run: |
-          $cs = Get-CimInstance Win32_ComputerSystem
-          $os = Get-CimInstance Win32_OperatingSystem
-          Write-Host ("cores={0} logical={1}" -f $cs.NumberOfProcessors, $env:NUMBER_OF_PROCESSORS)
-          Write-Host ("ram_total={0:N1}GB ram_free={1:N1}GB" -f ($cs.TotalPhysicalMemory/1GB), ($os.FreePhysicalMemory/1MB))
-          Write-Host ("virt_total={0:N1}GB virt_free={1:N1}GB" -f ($os.TotalVirtualMemorySize/1MB), ($os.FreeVirtualMemory/1MB))
-          Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("pagefile {0} alloc={1}MB peak={2}MB" -f $_.Name, $_.AllocatedBaseSize, $_.PeakUsage) }
+          $ErrorActionPreference = 'Continue'
+          $src = 'C:\Android\android-sdk\ndk\27.0.12077973'
+          $dst = 'E:\reloc\android-ndk\27.0.12077973'
+          if (Test-Path $src) {
+            $it = Get-Item $src -Force
+            if ($it.LinkType) { Write-Host 'already link' } else {
+              New-Item -ItemType Directory -Force -Path 'E:\reloc\android-ndk' | Out-Null
+              if (Test-Path $dst) { Remove-Item $dst -Recurse -Force -ErrorAction SilentlyContinue }
+              & robocopy $src $dst /E /MOVE /R:1 /W:1 /MT:16 /NJH /NJS /NFL /NDL /NP /XJ | Out-Null
+              Write-Host "moved rc=$LASTEXITCODE"
+              if (Test-Path $src) { cmd /c rmdir /s /q "$src" | Out-Null }
+              New-Item -ItemType Junction -Path $src -Target $dst | Out-Null
+              Write-Host 'junction created'
+            }
+          }
+          Write-Host ("source.properties: " + (Test-Path (Join-Path $src 'source.properties')))
+          Get-ChildItem "$env:LOCALAPPDATA\Temp" -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem 'C:\Windows\Temp' -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Clear-RecycleBin -Force -ErrorAction SilentlyContinue
           Get-PSDrive C,D,E | ForEach-Object { Write-Host ("{0} free {1:N1}GB" -f $_.Root, ($_.Free/1GB)) }
-          Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 | ForEach-Object { Write-Host ("proc {0} ws={1:N0}MB commit={2:N0}MB" -f $_.ProcessName, ($_.WorkingSet64/1MB), ($_.PagedMemorySize64/1MB)) }
-          $t = 'C:\actions-runner\_work\Operit2\Operit2\apps\flutter\native\operit-flutter-bridge\target\aarch64-linux-android\release'
-          if (Test-Path $t) { $s = (Get-ChildItem $t -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum; Write-Host ("bridge target size={0:N2}GB" -f ($s/1GB)) }
-          Write-Host 'DONE-PROBE'
+          Write-Host 'DONE-CLEAN'
