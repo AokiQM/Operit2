@@ -7,58 +7,17 @@ jobs:
   report:
     runs-on: self-hosted
     steps:
-      - name: Install Android NDK 28.2.13676358 on E
+      - name: Probe machine resources
         shell: powershell
         run: |
-          $ErrorActionPreference = 'Continue'
-          $zip = 'E:\reloc\cache\android-ndk-r28c-windows.zip'
-          New-Item -ItemType Directory -Force -Path 'E:\reloc\cache' | Out-Null
-          $urls = @(
-            'https://mirrors.cloud.tencent.com/AndroidSDK/android-ndk-r28c-windows.zip',
-            'https://dl.google.cn/android/repository/android-ndk-r28c-windows.zip',
-            'https://dl.google.com/android/repository/android-ndk-r28c-windows.zip'
-          )
-          $ok = $false
-          foreach ($u in $urls) {
-            Write-Host ">>> trying $u"
-            if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
-            & curl.exe -L --fail --retry 2 --retry-delay 3 --connect-timeout 20 -o $zip $u
-            $rc = $LASTEXITCODE
-            $len = 0
-            if (Test-Path $zip) { $len = (Get-Item $zip).Length }
-            Write-Host ("curl rc=$rc size={0:N1}MB" -f ($len/1MB))
-            if ($rc -eq 0 -and $len -gt 500MB) { $ok = $true; break }
-          }
-          if (-not $ok) { Write-Host 'ALL-DOWNLOAD-FAILED'; exit 1 }
-          $ext = 'E:\reloc\android-ndk-extract'
-          if (Test-Path $ext) { Remove-Item $ext -Recurse -Force -ErrorAction SilentlyContinue }
-          New-Item -ItemType Directory -Force -Path $ext | Out-Null
-          Write-Host 'extracting...'
-          & tar.exe -xf $zip -C $ext
-          Write-Host "tar rc=$LASTEXITCODE"
-          $sub = Get-ChildItem $ext -Directory | Select-Object -First 1
-          Write-Host ("extracted: " + $sub.FullName)
-          $dst = 'E:\reloc\android-ndk\28.2.13676358'
-          New-Item -ItemType Directory -Force -Path 'E:\reloc\android-ndk' | Out-Null
-          if (Test-Path $dst) { Remove-Item $dst -Recurse -Force -ErrorAction SilentlyContinue }
-          Move-Item -LiteralPath $sub.FullName -Destination $dst
-          Remove-Item $zip -Force -ErrorAction SilentlyContinue
-          Remove-Item $ext -Recurse -Force -ErrorAction SilentlyContinue
-          $c = 'C:\Android\android-sdk\ndk\28.2.13676358'
-          if (Test-Path $c) {
-            $it = Get-Item $c -Force
-            if ($it.LinkType) { cmd /c rmdir "$c" | Out-Null } else { Remove-Item $c -Recurse -Force -ErrorAction SilentlyContinue }
-          }
-          New-Item -ItemType Directory -Force -Path 'C:\Android\android-sdk\ndk' | Out-Null
-          New-Item -ItemType Junction -Path $c -Target $dst | Out-Null
-          Write-Host 'junction created'
-          Write-Host ("source.properties: " + (Test-Path (Join-Path $c 'source.properties')))
-          if (Test-Path (Join-Path $c 'source.properties')) { Get-Content (Join-Path $c 'source.properties') | Select-Object -First 4 | ForEach-Object { Write-Host ("  " + $_) } }
-          $clang = Join-Path $c 'toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe'
-          Write-Host ("clang exists: " + (Test-Path $clang))
-          if (Test-Path $clang) { & $clang --version | Select-Object -First 1 | Write-Host }
-          Write-Host ("wrapper exists: " + (Test-Path (Join-Path $c 'toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android24-clang.cmd')))
-          $cnt = (Get-ChildItem $c -Recurse -File -Force -ErrorAction SilentlyContinue).Count
-          Write-Host ("files: $cnt")
+          $cs = Get-CimInstance Win32_ComputerSystem
+          $os = Get-CimInstance Win32_OperatingSystem
+          Write-Host ("cores={0} logical={1}" -f $cs.NumberOfProcessors, $env:NUMBER_OF_PROCESSORS)
+          Write-Host ("ram_total={0:N1}GB ram_free={1:N1}GB" -f ($cs.TotalPhysicalMemory/1GB), ($os.FreePhysicalMemory/1MB))
+          Write-Host ("virt_total={0:N1}GB virt_free={1:N1}GB" -f ($os.TotalVirtualMemorySize/1MB), ($os.FreeVirtualMemory/1MB))
+          Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("pagefile {0} alloc={1}MB peak={2}MB" -f $_.Name, $_.AllocatedBaseSize, $_.PeakUsage) }
           Get-PSDrive C,D,E | ForEach-Object { Write-Host ("{0} free {1:N1}GB" -f $_.Root, ($_.Free/1GB)) }
-          Write-Host 'DONE-NDK'
+          Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 | ForEach-Object { Write-Host ("proc {0} ws={1:N0}MB commit={2:N0}MB" -f $_.ProcessName, ($_.WorkingSet64/1MB), ($_.PagedMemorySize64/1MB)) }
+          $t = 'C:\actions-runner\_work\Operit2\Operit2\apps\flutter\native\operit-flutter-bridge\target\aarch64-linux-android\release'
+          if (Test-Path $t) { $s = (Get-ChildItem $t -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum; Write-Host ("bridge target size={0:N2}GB" -f ($s/1GB)) }
+          Write-Host 'DONE-PROBE'
