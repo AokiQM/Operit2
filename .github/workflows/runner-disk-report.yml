@@ -10,52 +10,50 @@ jobs:
       - name: Add pwsh7 to PATH
         shell: cmd
         run: echo C:\actions-runner\_work\pwsh7>>%GITHUB_PATH%
-      - name: Move workspace to E drive
+      - name: Finish workspace relocation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
           Set-Location 'C:\'
           $ws = 'C:\actions-runner\_work\Operit2\Operit2'
           $dst = 'E:\operit-workspace'
-          function Remove-Link([string]$p) {
-            if (-not (Test-Path -LiteralPath $p)) { return }
-            $it = Get-Item -LiteralPath $p -Force
-            if ($it.LinkType) { Write-Host "removing link $p -> $($it.Target)"; cmd /c rmdir "$p" } else { Write-Host "not a link: $p" }
-          }
-          $wsItem = Get-Item -LiteralPath $ws -Force
-          if ($wsItem.LinkType) { Write-Host 'workspace already junction, skip'; exit 0 }
-          Remove-Link (Join-Path $ws 'core\target')
-          Remove-Link (Join-Path $ws 'emsdk-cache')
-          Remove-Link (Join-Path $ws 'apps\flutter\app\.fvm')
-          if (Test-Path -LiteralPath $dst) { Write-Host 'dst exists, abort'; exit 1 }
-          & robocopy $ws $dst /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XJ | Out-Null
-          $code = $LASTEXITCODE
-          Write-Host "robocopy exit $code"
-          if ($code -ge 8) { Write-Host 'ROBOCOPY FAILED'; exit 1 }
-          if (Test-Path -LiteralPath $ws) { cmd /c rmdir "$ws" }
-          if (Test-Path -LiteralPath $ws) { Write-Host 'ws still exists'; exit 1 }
-          New-Item -ItemType Junction -Path $ws -Target $dst | Out-Null
-          Write-Host "junction: $ws -> $dst"
-          if ((Test-Path 'D:\reloc\operit-target') -and -not (Test-Path (Join-Path $dst 'core\target'))) {
-            Move-Item 'D:\reloc\operit-target' (Join-Path $dst 'core\target')
-            Write-Host 'moved cargo target into workspace'
-          }
-          if ((Test-Path 'D:\reloc\operit-emsdk') -and -not (Test-Path (Join-Path $dst 'emsdk-cache'))) {
-            Move-Item 'D:\reloc\operit-emsdk' (Join-Path $dst 'emsdk-cache')
-            Write-Host 'moved emsdk into workspace'
-          }
-          New-Item -ItemType Directory -Force -Path (Join-Path $dst 'apps\flutter\app') | Out-Null
-          if (-not (Test-Path (Join-Path $dst 'apps\flutter\app\.fvm'))) {
-            New-Item -ItemType Junction -Path (Join-Path $dst 'apps\flutter\app\.fvm') -Target 'D:\reloc\operit-fvm' | Out-Null
-            Write-Host '.fvm junction restored'
+          Write-Host "dst exists: $(Test-Path -LiteralPath (Join-Path $dst '.git'))"
+          $wi = Get-Item -LiteralPath $ws -Force -ErrorAction SilentlyContinue
+          if ($wi -and $wi.LinkType) { Write-Host 'ws already junction'; exit 0 }
+          Write-Host '=== leftover in old ws ==='
+          Get-ChildItem -LiteralPath $ws -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("{0} {1}" -f $_.Name, $_.LinkType) }
+          $renamed = $false
+          if ($wi) {
+            $old = $ws + '_old_' + (Get-Date -Format 'HHmmss')
+            try { Rename-Item -LiteralPath $ws -NewName (Split-Path -Leaf $old) -ErrorAction Stop; $renamed = $true; Write-Host "renamed old ws to $old" } catch { Write-Host "rename failed: $($_.Exception.Message)" }
+          } else { $renamed = $true }
+          if ($renamed) {
+            New-Item -ItemType Junction -Path $ws -Target $dst | Out-Null
+            Write-Host "junction: $ws -> $dst"
+            if ((Test-Path 'D:\reloc\operit-target') -and -not (Test-Path (Join-Path $dst 'core\target'))) {
+              Move-Item 'D:\reloc\operit-target' (Join-Path $dst 'core\target')
+              Write-Host 'moved cargo target into workspace'
+            }
+            if ((Test-Path 'D:\reloc\operit-emsdk') -and -not (Test-Path (Join-Path $dst 'emsdk-cache'))) {
+              Move-Item 'D:\reloc\operit-emsdk' (Join-Path $dst 'emsdk-cache')
+              Write-Host 'moved emsdk into workspace'
+            }
+            New-Item -ItemType Directory -Force -Path (Join-Path $dst 'apps\flutter\app') | Out-Null
+            if (-not (Test-Path (Join-Path $dst 'apps\flutter\app\.fvm'))) {
+              New-Item -ItemType Junction -Path (Join-Path $dst 'apps\flutter\app\.fvm') -Target 'D:\reloc\operit-fvm' | Out-Null
+              Write-Host '.fvm junction restored'
+            }
+          } else {
+            Write-Host '=== processes mentioning Operit2 ==='
+            Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*Operit2*' -or $_.ExecutablePath -like '*Operit2*' } | ForEach-Object { Write-Host ("pid $($_.ProcessId) $($_.Name) :: $($_.CommandLine)") }
           }
           Write-Host '=== checks ==='
-          $wi = Get-Item -LiteralPath $ws -Force
-          Write-Host "ws: $($wi.LinkType) -> $($wi.Target)"
-          $ti = Get-Item -LiteralPath (Join-Path $dst 'core\target') -Force -ErrorAction SilentlyContinue
+          $wi2 = Get-Item -LiteralPath $ws -Force -ErrorAction SilentlyContinue
+          if ($wi2) { Write-Host "ws: $($wi2.LinkType) -> $($wi2.Target)" } else { Write-Host 'ws missing' }
+          $ti = Get-Item -LiteralPath (Join-Path $ws 'core\target') -Force -ErrorAction SilentlyContinue
           if ($ti) { Write-Host "core target: link=$($ti.LinkType)" } else { Write-Host 'core target missing' }
           Write-Host "flutter.bat: $(Test-Path (Join-Path $ws 'apps\flutter\app\.fvm\flutter_sdk\bin\flutter.bat'))"
           Write-Host "emsdk: $(Test-Path (Join-Path $ws 'emsdk-cache\emsdk-main'))"
           Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[CDE]:' } | ForEach-Object { Write-Host ("{0} used {1:N1}GB free {2:N1}GB" -f $_.Root, ($_.Used/1GB), ($_.Free/1GB)) }
-          Write-Host 'DONE-WS-MOVE'
+          Write-Host 'DONE-FINISH-MOVE'
 
