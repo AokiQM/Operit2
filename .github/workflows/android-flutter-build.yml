@@ -579,14 +579,16 @@ jobs:
           }
           'CARGO_HTTP_TIMEOUT=180' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           'CARGO_NET_RETRY=10' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          $ok = $false
-          for ($i = 1; $i -le 4; $i++) {
-            Write-Host "cargo fetch attempt $i"
-            & cargo fetch --manifest-path core/Cargo.toml
-            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
-            Start-Sleep -Seconds 5
+          foreach ($manifest in @('core/Cargo.toml', 'apps/flutter/native/operit-flutter-bridge/Cargo.toml')) {
+            $ok = $false
+            for ($i = 1; $i -le 4; $i++) {
+              Write-Host "cargo fetch $manifest attempt $i"
+              & cargo fetch --manifest-path $manifest
+              if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+              Start-Sleep -Seconds 5
+            }
+            if (-not $ok) { throw "cargo fetch failed for $manifest after retries" }
           }
-          if (-not $ok) { throw 'cargo fetch failed after retries' }
           'CARGO_NET_OFFLINE=true' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host 'cargo cache ready (offline mode enabled for build)'
           $global:LASTEXITCODE = 0
