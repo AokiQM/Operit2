@@ -179,16 +179,19 @@ test("memory reverse containment treats wildcard characters in stored titles lit
   assert.equal(result.candidates[0].keywordScore, 0); assert.equal(result.candidates[0].passedThreshold, false);
 });
 
-/** Verifies CJK lexical expansion retains exact single-character evidence without embeddings. */
-test("memory search retains Han unigrams alongside complete words and bigrams", async t => {
+/** Verifies CJK lexical expansion uses full words and bigrams, not noisy single characters. */
+test("memory search matches Han bigrams but ignores shared Han unigrams", async t => {
   const memory = { id: "memory-north", uuid: "uuid-north", title: "北方", content: "", contentType: "text/plain", source: "manual",
     credibility: 0.5, importance: 0.8, documentPath: null, isDocumentNode: false, chunkIndexFilePath: null, folderPath: null,
     createdAt: 1, updatedAt: 1, lastAccessedAt: 1, tags: [], properties: [] };
   const config = { scoreMode: "BALANCED", keywordWeight: 1, tagWeight: 0, vectorWeight: 0, edgeWeight: 0 };
   const space = { memories: [memory], chunks: [], links: [], searchConfig: config };
-  const result = await searchStored(t, space, { ownerKey: "character:test", query: "北京", folderPath: null,
+  const miss = await searchStored(t, space, { ownerKey: "character:test", query: "北京", folderPath: null,
     relevanceThreshold: 0.01, createdAtStartMs: null, createdAtEndMs: null }, config);
-  assert.equal(result.candidates[0].memory.id, memory.id); assert.ok(result.candidates[0].keywordScore > 0);
+  assert.equal(miss.candidates.length, 0);
+  const hit = await searchStored(t, space, { ownerKey: "character:test", query: "北方", folderPath: null,
+    relevanceThreshold: 0.01, createdAtStartMs: null, createdAtEndMs: null }, config);
+  assert.equal(hit.candidates[0].memory.id, memory.id); assert.ok(hit.candidates[0].keywordScore > 0);
 });
 
 /** Verifies duplicate-title merging creates a fresh identity and preserves only valid redirected graph edges. */
