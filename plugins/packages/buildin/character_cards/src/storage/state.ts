@@ -11,12 +11,23 @@ export function createInstalledCharacter(now: number): Card {
 }
 /** Resolves this plugin's real owner document path without permitting identity traversal. */
 export function userDocumentPath(ownerKey: string): string { return "owners/" + encodeURIComponent(ownerKey) + "/USER.md"; }
+/** Default search scoring keeps tags and lexical matches ahead of graph diffusion. */
+export const DEFAULT_MEMORY_SEARCH_CONFIG = { scoreMode: "BALANCED", keywordWeight: 10, tagWeight: 3, vectorWeight: 0, edgeWeight: 0.05 } as const;
+/** Upgrades the legacy scoring defaults persisted by older builds while leaving custom weights untouched. */
+export function normalizeMemorySearchConfig(value: unknown): import("../model").MemorySearchConfig {
+  assertSearchConfig(value);
+  const config = value as import("../model").MemorySearchConfig;
+  if (config.scoreMode === "BALANCED" && config.keywordWeight === 10 && config.tagWeight === 0 && config.vectorWeight === 0 && config.edgeWeight === 0.4) {
+    return { ...DEFAULT_MEMORY_SEARCH_CONFIG };
+  }
+  return config;
+}
 /** Creates a genuine empty memory space when its owning character or library is created. */
 export function createMemorySpace(ownerKey: string): MemorySpace {
   return {
     ownerKey, memories: [], links: [], chunks: [], candidates: [], userDocumentPath: userDocumentPath(ownerKey),
     settings: { ...MEMORY_SETTINGS_DEFAULTS, autoSaveIntervalMinutes: 5, nextAutoSaveRunAtMs: 0, memoryExtractionCustomRules: "", profileAutoUpdateEnabled: true, profileAutoUpdateLocked: false, cloudEmbeddingEnabled: false, cloudEmbeddingEndpoint: "", cloudEmbeddingApiKey: "", cloudEmbeddingModel: "" },
-    searchConfig: { scoreMode: "BALANCED", keywordWeight: 10, tagWeight: 0, vectorWeight: 0, edgeWeight: 0.4 },
+    searchConfig: { ...DEFAULT_MEMORY_SEARCH_CONFIG },
     rebuildTask: null, embeddings: [],
     rebuildProgress: { status: "idle", totalChats: 0, completedChats: 0, totalWindows: 0, completedWindows: 0, totalSourceMessages: 0, processedSourceMessages: 0, failedWindows: 0, currentChatTitle: "", lastError: "" },
   };
