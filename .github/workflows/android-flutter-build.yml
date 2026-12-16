@@ -482,6 +482,20 @@ jobs:
             throw "Android bindgen libclang was not prepared at $libclang"
           }
 
+      - name: Point Gradle wrapper to mirror (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $f = 'apps/flutter/app/android/gradle/wrapper/gradle-wrapper.properties'
+          if (-not (Test-Path -LiteralPath $f)) { throw "missing $f" }
+          $c = Get-Content -Raw -LiteralPath $f
+          $c = $c -replace 'https\\?://services\.gradle\.org/distributions/', 'https\://mirrors.cloud.tencent.com/gradle/'
+          [IO.File]::WriteAllText((Join-Path (Get-Location) $f), $c, (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content -LiteralPath $f | Select-String 'distributionUrl'
+          $global:LASTEXITCODE = 0
+          exit 0
+
       - name: Prepare rusty_v8 prebuilt lib (self-hosted)
         if: inputs.runner == 'self-hosted'
         shell: pwsh
