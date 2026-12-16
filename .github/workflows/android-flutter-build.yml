@@ -162,9 +162,43 @@ jobs:
           "$env:APPDATA\Pub\Cache\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Install project Flutter SDK
+        if: inputs.runner != 'self-hosted'
         working-directory: apps/flutter/app
         shell: pwsh
         run: fvm install --skip-pub-get
+
+      - name: Install project Flutter SDK (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        working-directory: apps/flutter/app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $mirrors = @(
+            '',
+            'https://ghfast.top/',
+            'https://ghproxy.net/',
+            'https://gh-proxy.com/',
+            'https://gh.llkk.cc/'
+          )
+          $chosen = $null
+          foreach ($m in $mirrors) {
+            $u = $m + 'https://github.com/AAswordman/flutter-ohos.git'
+            Write-Host "probing $u"
+            $out = & git ls-remote --heads $u 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0 -and $out -match 'refs/heads/') { $chosen = $m; break }
+            Write-Host $out.Trim()
+          }
+          if ($null -eq $chosen) { throw "no reachable mirror for flutter-ohos" }
+          if ($chosen -ne '') {
+            git config --global url."$chosen".insteadOf "https://github.com/"
+          }
+          for ($i = 1; $i -le 3; $i++) {
+            Write-Host "=== fvm install attempt $i ==="
+            fvm install --skip-pub-get --verbose
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 10
+          }
+          exit 1
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
