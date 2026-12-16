@@ -267,10 +267,29 @@ jobs:
           $toolsDir = "target/operit-build-tools"
           $packageDir = Join-Path $toolsDir $packageName
           $archive = Join-Path $toolsDir "$packageName.nupkg"
-          New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
-          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/libclang.runtime.win-x64/$version" -OutFile $archive
-          Expand-Archive -Path $archive -DestinationPath $packageDir -Force
           $libclang = Join-Path $packageDir "runtimes/win-x64/native/libclang.dll"
+          if (-not (Test-Path -LiteralPath $libclang)) {
+            New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+            foreach ($u in @(
+              "https://www.nuget.org/api/v2/package/libclang.runtime.win-x64/$version",
+              "https://api.nuget.org/v3-flatcontainer/$packageName/$version/$packageName.$version.nupkg"
+            )) {
+              for ($i = 1; $i -le 4; $i++) {
+                try {
+                  Write-Host "downloading libclang: $u (attempt $i)"
+                  Invoke-WebRequest -Uri $u -OutFile $archive -TimeoutSec 300
+                  if (Test-Path $archive) { break }
+                } catch {
+                  Write-Host "libclang download failed: $($_.Exception.Message)"
+                  Remove-Item $archive -ErrorAction SilentlyContinue
+                  Start-Sleep -Seconds 5
+                }
+              }
+              if (Test-Path $archive) { break }
+            }
+            if (-not (Test-Path $archive)) { throw "libclang archive download failed" }
+            Expand-Archive -Path $archive -DestinationPath $packageDir -Force
+          }
           if (-not (Test-Path -LiteralPath $libclang)) {
             throw "Android bindgen libclang was not prepared at $libclang"
           }
