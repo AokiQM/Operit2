@@ -288,12 +288,31 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
+          $sdkVer = '3.41.10-ohos-0.0.2-beta.operit.17'
+          if (Test-Path -LiteralPath '.fvmrc') {
+            try {
+              $j = Get-Content -Raw -LiteralPath '.fvmrc' | ConvertFrom-Json
+              if ($j.flutter) { $sdkVer = $j.flutter }
+            } catch {}
+          }
+          $sdkDir = Join-Path $env:USERPROFILE ('fvm\versions\' + $sdkVer)
+          if (Test-Path -LiteralPath (Join-Path $sdkDir 'bin\flutter.bat')) {
+            Write-Host "Flutter SDK already installed at $sdkDir, skipping network install"
+            $link = Join-Path (Get-Location) '.fvm\flutter_sdk'
+            if (-not (Test-Path -LiteralPath (Join-Path $link 'bin\flutter.bat'))) {
+              New-Item -ItemType Directory -Force -Path (Split-Path -Parent $link) | Out-Null
+              if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Recurse -Force -ErrorAction SilentlyContinue }
+              New-Item -ItemType Junction -Path $link -Target $sdkDir | Out-Null
+            }
+            Write-Host "flutter.bat ok: $(Test-Path -LiteralPath (Join-Path $link 'bin\flutter.bat'))"
+            exit 0
+          }
           $mirrors = @(
-            '',
-            'https://ghfast.top/',
             'https://ghproxy.net/',
             'https://gh-proxy.com/',
-            'https://gh.llkk.cc/'
+            'https://gh.llkk.cc/',
+            'https://ghfast.top/',
+            ''
           )
           $chosen = $null
           foreach ($m in $mirrors) {
