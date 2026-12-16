@@ -146,6 +146,34 @@ jobs:
           $global:LASTEXITCODE = 0
           exit 0
 
+      - name: Configure package mirrors (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vars = @{
+            'npm_config_registry' = 'https://registry.npmmirror.com'
+            'NPM_CONFIG_REGISTRY' = 'https://registry.npmmirror.com'
+            'COREPACK_NPM_REGISTRY' = 'https://registry.npmmirror.com'
+            'PUB_HOSTED_URL' = 'https://pub.flutter-io.cn'
+            'FLUTTER_STORAGE_BASE_URL' = 'https://storage.flutter-io.cn'
+            'PIP_INDEX_URL' = 'https://pypi.tuna.tsinghua.edu.cn/simple'
+          }
+          foreach ($k in $vars.Keys) { "$k=$($vars[$k])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          New-Item -ItemType Directory -Force -Path $cargoHome | Out-Null
+          $cfg = Join-Path $cargoHome 'config.toml'
+          $text = if (Test-Path -LiteralPath $cfg) { Get-Content -Raw -LiteralPath $cfg } else { '' }
+          if ($text -notmatch 'rsproxy-sparse' -and $text -notmatch '\[source\.crates-io\]') {
+            Add-Content -Path $cfg -Value "`n[source.crates-io]`nreplace-with = 'rsproxy-sparse'`n`n[source.rsproxy-sparse]`nregistry = 'sparse+https://rsproxy.cn/index/'`n" -Encoding utf8
+            Write-Host "cargo source mirror written to $cfg"
+          } else {
+            Write-Host 'cargo source config already present, leaving as is'
+          }
+          Write-Host 'npm/pnpm/pub/pip mirrors configured'
+          $global:LASTEXITCODE = 0
+          exit 0
+
       - name: Checkout
         if: inputs.runner != 'self-hosted'
         uses: actions/checkout@v4
