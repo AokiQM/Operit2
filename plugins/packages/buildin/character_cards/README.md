@@ -455,7 +455,7 @@ is retained. A window with no authored user text after cleanup completes without
 retrieval, model calls or profile updates; an orphan assistant source remains invalid.
 
 Kotlin remains the behavior reference, with explicit implementation differences:
-lexical expansion uses bounded Unicode terms and Han unigrams/bigrams rather than
+lexical expansion uses bounded Unicode terms and Han bigrams rather than
 Jieba; imported document chunks also participate in node recall; vectors use the
 configured HTTP provider and a derived USearch vector index. Source text and its vector
 occupy one synchronized, versioned row; query vectors are ephemeral. SQLite matches
