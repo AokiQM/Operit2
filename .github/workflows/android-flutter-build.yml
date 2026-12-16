@@ -305,8 +305,432 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "rustup toolchain install exited $LASTEXITCODE" }
           rustup default $version
           rustup target add aarch64-linux-android --toolchain $version
+          if (-not $env:RUSTUP_DIST_SERVER) { $env:RUSTUP_DIST_SERVER = 'https://rsproxy.cn'; $env:RUSTUP_UPDATE_ROOT = 'https://rsproxy.cn/rustup' }
+          $gnu = "$version-x86_64-pc-windows-gnu"
+          rustup toolchain install $gnu --profile minimal --target aarch64-linux-android
+          if ($LASTEXITCODE -ne 0) { throw "rustup gnu toolchain install exited $LASTEXITCODE" }
+          "RUSTUP_TOOLCHAIN=$gnu" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           rustc --version
           cargo --version
+
+      - name: Install MinGW-w64 (self-hosted)
+        if: inputs.runner == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'D:\tools'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $gcc = Get-ChildItem $root -Recurse -Filter gcc.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\bin\gcc\.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          choco install nasm ninja cmake --yes --no-progress
+          $gpath = @()
+          foreach ($d in @("C:\Program Files\NASM", "C:\Program Files\CMake\bin", "C:\ProgramData\chocolatey\bin", "C:\Program Files\Git\usr\bin")) {
+            if (Test-Path $d) { $gpath += $d }
+          }
+          $gpath | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+          # cmake-rs on Android resolves <sdk>/cmake/<ver>/bin/cmake.exe; make sure 3.22.1 is installed in every SDK root
+          $sdkRoots = @()
+          foreach ($p in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "C:\Android\android-sdk", "C:\Program Files (x86)\Android\android-sdk")) {
+            if ($p -and (Test-Path $p) -and ($sdkRoots -notcontains $p)) { $sdkRoots += $p }
+          }
+          $localProps = "apps/flutter/app/android/local.properties"
+          if (Test-Path $localProps) {
+            $line = Get-Content $localProps | Where-Object { $_ -match "^sdk\.dir=" } | Select-Object -First 1
+            if ($line -and $line.Length -gt 8) {
+              $sdk = $line.Substring(8).Trim().Trim('"').Replace('\\','\').Replace('\:',':')
+              if ((Test-Path $sdk) -and ($sdkRoots -notcontains $sdk)) { $sdkRoots += $sdk }
+            }
+          }
+          foreach ($root in $sdkRoots) {
+            $cmakeExe = Join-Path $root "cmake\3.22.1\bin\cmake.exe"
+            if (Test-Path $cmakeExe) { Write-Host "cmake 3.22.1 already in $root"; continue }
+            $ct = Join-Path $root "cmdline-tools"
+            $sdkmanager = $null
+            if (Test-Path $ct) { $sdkmanager = Get-ChildItem $ct -Recurse -Filter "sdkmanager.bat" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if (-not $sdkmanager) { Write-Host "no sdkmanager under $root"; continue }
+            Write-Host "installing cmake;3.22.1 into $root"
+            "y`ny`ny`ny" | & $sdkmanager.FullName "--sdk_root=$root" "cmake;3.22.1" 2>&1 | Out-String | Write-Host
+          }
+          $sdkCmake = $sdkRoots | ForEach-Object { Join-Path $_ "cmake\3.22.1\bin\cmake.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $sdkCmake) { throw "Android SDK cmake 3.22.1 was not installed in any SDK root: $($sdkRoots -join ", ")" }
+          "CMAKE=$sdkCmake" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Android SDK cmake: $sdkCmake"
+          Write-Host "nasm:  $((Get-Command nasm  -ErrorAction SilentlyContinue).Source)"
+          Write-Host "ninja: $((Get-Command ninja -ErrorAction SilentlyContinue).Source)"
+          Write-Host "perl:  $((Get-Command perl  -ErrorAction SilentlyContinue).Source)"
+      - name: Install Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.10
+          actions-cache-folder: emsdk-cache
+
+      - name: Install plugin build tools
+        shell: pwsh
+        run: |
+          npm install --prefix .ci-tools/typescript --no-audit --no-fund typescript@5.9.3
+          corepack enable
+
+      - name: Prepare Android bindgen libclang
+        shell: pwsh
+        run: |
+          $version = "21.1.8"
+          $packageName = "libclang.runtime.win-x64.$version"
+          $toolsDir = "target/operit-build-tools"
+          $packageDir = Join-Path $toolsDir $packageName
+          $archive = Join-Path $toolsDir "$packageName.nupkg"
+          $libclang = Join-Path $packageDir "runtimes/win-x64/native/libclang.dll"
+          if (-not (Test-Path -LiteralPath $libclang)) {
+            New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+            foreach ($u in @(
+              "https://www.nuget.org/api/v2/package/libclang.runtime.win-x64/$version",
+              "https://api.nuget.org/v3-flatcontainer/$packageName/$version/$packageName.$version.nupkg"
+            )) {
+              for ($i = 1; $i -le 4; $i++) {
+                try {
+                  Write-Host "downloading libclang: $u (attempt $i)"
+                  Invoke-WebRequest -Uri $u -OutFile $archive -TimeoutSec 300
+                  if (Test-Path $archive) { break }
+                } catch {
+                  Write-Host "libclang download failed: $($_.Exception.Message)"
+                  Remove-Item $archive -ErrorAction SilentlyContinue
+                  Start-Sleep -Seconds 5
+                }
+              }
+              if (Test-Path $archive) { break }
+            }
+            if (-not (Test-Path $archive)) { throw "libclang archive download failed" }
+            Expand-Archive -Path $archive -DestinationPath $packageDir -Force
+          }
+          if (-not (Test-Path -LiteralPath $libclang)) {
+            throw "Android bindgen libclang was not prepared at $libclang"
+          }
+
+      - name: Generate self-signed release keystore
+        shell: pwsh
+        run: |
+          $secretsDir = "tools/release/secrets"
+          New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
+          $keystore = Join-Path $secretsDir "operit2-release.keystore"
+          if (Test-Path -LiteralPath $keystore) { Remove-Item -LiteralPath $keystore -Force }
+          & keytool -genkeypair -v -keystore $keystore -alias operitremix -keyalg RSA -keysize 2048 -validity 10000 -storepass operitremix -keypass operitremix -dname "CN=Operit2 Remix, OU=Forge, O=Remix, L=Local, ST=Local, C=CN"
+          if (-not (Test-Path -LiteralPath $keystore)) { throw "keystore generation failed" }
+          @"
+          RELEASE_STORE_FILE=operit2-release.keystore
+          RELEASE_STORE_PASSWORD=operitremix
+          RELEASE_KEY_ALIAS=operitremix
+          RELEASE_KEY_PASSWORD=operitremix
+          "@ | Set-Content -Path (Join-Path $secretsDir "android-signing.properties") -Encoding utf8
+
+      - name: Cache source-built Android V8
+        uses: actions/cache@v4
+        with:
+          path: tools/release/work/android-v8
+          key: ${{ runner.os }}-${{ runner.arch }}-android-v8-${{ hashFiles('tools/build_scripts/prepare_android_v8.py', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: operit-gradle-${{ runner.os }}-v1
+          restore-keys: |
+            operit-gradle-${{ runner.os }}-
+
+      - name: Restore cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/flutter/native/operit-flutter-bridge/target
+          key: operit-cargo-${{ runner.os }}-v1
+          restore-keys: |
+            operit-cargo-${{ runner.os }}-
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/flutter/native/operit-flutter-bridge -> target
+          key: android-arm64-${{ hashFiles('apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+
+      - name: Build and package Android app
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path apps/flutter/app/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$').Matches
+          if ($version.Count -ne 1) {
+            throw "apps/flutter/app/pubspec.yaml must contain exactly one release version line"
+          }
+          python tools/build_scripts/build_flutter_android.py --build-name $version[0].Groups[1].Value --build-number $version[0].Groups[2].Value --enforce-lockfile
+
+      - name: Build and package Android module
+        if: inputs.build_module
+        shell: pwsh
+        run: python tools/build_scripts/build_android_module_release.py --enforce-lockfile
+
+      - name: Upload Android artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: operit2-android-${{ github.sha }}
+          path: tools/release/dist/operit2-app-android-arm64-v8a-*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android module artifact
+        if: always() && inputs.build_module
+        uses: actions/upload-artifact@v4
+        with:
+          name: operit2-android-module-${{ github.sha }}
+          path: tools/release/dist/operit2-module-android-arm64-v8a-*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Save cargo cache
+        if: always() && !cancelled() && steps.cargo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/flutter/native/operit-flutter-bridge/target
+          key: operit-cargo-${{ runner.os }}-v1
+
+      - name: Save Gradle cache
+        if: always() && !cancelled() && steps.gradle-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: operit-gradle-${{ runner.os }}-v1
+ } | Select-Object -First 1
+          if (-not $gcc) {
+            $zip = Join-Path $root 'winlibs.zip'
+            $rel = 'https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-23.1.3-14.0.0-ucrt-r3/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r3.zip'
+            $urls = @($rel, ('https://ghproxy.net/' + $rel), ('https://gh-proxy.com/' + $rel), ('https://ghfast.top/' + $rel))
+            $curl = (Get-Command curl.exe -ErrorAction SilentlyContinue).Source
+            $ok = $false
+            foreach ($u in $urls) {
+              for ($i = 1; $i -le 2; $i++) {
+                Write-Host "downloading mingw: $u attempt $i"
+                & $curl -L --fail --connect-timeout 20 --max-time 900 -s -S -o $zip $u
+                if ($LASTEXITCODE -eq 0 -and (Test-Path $zip)) { $ok = $true; break }
+                Start-Sleep -Seconds 5
+              }
+              if ($ok) { break }
+            }
+            if (-not $ok) { throw 'mingw download failed' }
+            Expand-Archive -Path $zip -DestinationPath (Join-Path $root 'mingw') -Force
+            $gcc = Get-ChildItem (Join-Path $root 'mingw') -Recurse -Filter gcc.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\bin\gcc\.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          choco install nasm ninja cmake --yes --no-progress
+          $gpath = @()
+          foreach ($d in @("C:\Program Files\NASM", "C:\Program Files\CMake\bin", "C:\ProgramData\chocolatey\bin", "C:\Program Files\Git\usr\bin")) {
+            if (Test-Path $d) { $gpath += $d }
+          }
+          $gpath | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+          # cmake-rs on Android resolves <sdk>/cmake/<ver>/bin/cmake.exe; make sure 3.22.1 is installed in every SDK root
+          $sdkRoots = @()
+          foreach ($p in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "C:\Android\android-sdk", "C:\Program Files (x86)\Android\android-sdk")) {
+            if ($p -and (Test-Path $p) -and ($sdkRoots -notcontains $p)) { $sdkRoots += $p }
+          }
+          $localProps = "apps/flutter/app/android/local.properties"
+          if (Test-Path $localProps) {
+            $line = Get-Content $localProps | Where-Object { $_ -match "^sdk\.dir=" } | Select-Object -First 1
+            if ($line -and $line.Length -gt 8) {
+              $sdk = $line.Substring(8).Trim().Trim('"').Replace('\\','\').Replace('\:',':')
+              if ((Test-Path $sdk) -and ($sdkRoots -notcontains $sdk)) { $sdkRoots += $sdk }
+            }
+          }
+          foreach ($root in $sdkRoots) {
+            $cmakeExe = Join-Path $root "cmake\3.22.1\bin\cmake.exe"
+            if (Test-Path $cmakeExe) { Write-Host "cmake 3.22.1 already in $root"; continue }
+            $ct = Join-Path $root "cmdline-tools"
+            $sdkmanager = $null
+            if (Test-Path $ct) { $sdkmanager = Get-ChildItem $ct -Recurse -Filter "sdkmanager.bat" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if (-not $sdkmanager) { Write-Host "no sdkmanager under $root"; continue }
+            Write-Host "installing cmake;3.22.1 into $root"
+            "y`ny`ny`ny" | & $sdkmanager.FullName "--sdk_root=$root" "cmake;3.22.1" 2>&1 | Out-String | Write-Host
+          }
+          $sdkCmake = $sdkRoots | ForEach-Object { Join-Path $_ "cmake\3.22.1\bin\cmake.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $sdkCmake) { throw "Android SDK cmake 3.22.1 was not installed in any SDK root: $($sdkRoots -join ", ")" }
+          "CMAKE=$sdkCmake" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Android SDK cmake: $sdkCmake"
+          Write-Host "nasm:  $((Get-Command nasm  -ErrorAction SilentlyContinue).Source)"
+          Write-Host "ninja: $((Get-Command ninja -ErrorAction SilentlyContinue).Source)"
+          Write-Host "perl:  $((Get-Command perl  -ErrorAction SilentlyContinue).Source)"
+      - name: Install Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.10
+          actions-cache-folder: emsdk-cache
+
+      - name: Install plugin build tools
+        shell: pwsh
+        run: |
+          npm install --prefix .ci-tools/typescript --no-audit --no-fund typescript@5.9.3
+          corepack enable
+
+      - name: Prepare Android bindgen libclang
+        shell: pwsh
+        run: |
+          $version = "21.1.8"
+          $packageName = "libclang.runtime.win-x64.$version"
+          $toolsDir = "target/operit-build-tools"
+          $packageDir = Join-Path $toolsDir $packageName
+          $archive = Join-Path $toolsDir "$packageName.nupkg"
+          $libclang = Join-Path $packageDir "runtimes/win-x64/native/libclang.dll"
+          if (-not (Test-Path -LiteralPath $libclang)) {
+            New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+            foreach ($u in @(
+              "https://www.nuget.org/api/v2/package/libclang.runtime.win-x64/$version",
+              "https://api.nuget.org/v3-flatcontainer/$packageName/$version/$packageName.$version.nupkg"
+            )) {
+              for ($i = 1; $i -le 4; $i++) {
+                try {
+                  Write-Host "downloading libclang: $u (attempt $i)"
+                  Invoke-WebRequest -Uri $u -OutFile $archive -TimeoutSec 300
+                  if (Test-Path $archive) { break }
+                } catch {
+                  Write-Host "libclang download failed: $($_.Exception.Message)"
+                  Remove-Item $archive -ErrorAction SilentlyContinue
+                  Start-Sleep -Seconds 5
+                }
+              }
+              if (Test-Path $archive) { break }
+            }
+            if (-not (Test-Path $archive)) { throw "libclang archive download failed" }
+            Expand-Archive -Path $archive -DestinationPath $packageDir -Force
+          }
+          if (-not (Test-Path -LiteralPath $libclang)) {
+            throw "Android bindgen libclang was not prepared at $libclang"
+          }
+
+      - name: Generate self-signed release keystore
+        shell: pwsh
+        run: |
+          $secretsDir = "tools/release/secrets"
+          New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
+          $keystore = Join-Path $secretsDir "operit2-release.keystore"
+          if (Test-Path -LiteralPath $keystore) { Remove-Item -LiteralPath $keystore -Force }
+          & keytool -genkeypair -v -keystore $keystore -alias operitremix -keyalg RSA -keysize 2048 -validity 10000 -storepass operitremix -keypass operitremix -dname "CN=Operit2 Remix, OU=Forge, O=Remix, L=Local, ST=Local, C=CN"
+          if (-not (Test-Path -LiteralPath $keystore)) { throw "keystore generation failed" }
+          @"
+          RELEASE_STORE_FILE=operit2-release.keystore
+          RELEASE_STORE_PASSWORD=operitremix
+          RELEASE_KEY_ALIAS=operitremix
+          RELEASE_KEY_PASSWORD=operitremix
+          "@ | Set-Content -Path (Join-Path $secretsDir "android-signing.properties") -Encoding utf8
+
+      - name: Cache source-built Android V8
+        uses: actions/cache@v4
+        with:
+          path: tools/release/work/android-v8
+          key: ${{ runner.os }}-${{ runner.arch }}-android-v8-${{ hashFiles('tools/build_scripts/prepare_android_v8.py', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: operit-gradle-${{ runner.os }}-v1
+          restore-keys: |
+            operit-gradle-${{ runner.os }}-
+
+      - name: Restore cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/flutter/native/operit-flutter-bridge/target
+          key: operit-cargo-${{ runner.os }}-v1
+          restore-keys: |
+            operit-cargo-${{ runner.os }}-
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/flutter/native/operit-flutter-bridge -> target
+          key: android-arm64-${{ hashFiles('apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+
+      - name: Build and package Android app
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path apps/flutter/app/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$').Matches
+          if ($version.Count -ne 1) {
+            throw "apps/flutter/app/pubspec.yaml must contain exactly one release version line"
+          }
+          python tools/build_scripts/build_flutter_android.py --build-name $version[0].Groups[1].Value --build-number $version[0].Groups[2].Value --enforce-lockfile
+
+      - name: Build and package Android module
+        if: inputs.build_module
+        shell: pwsh
+        run: python tools/build_scripts/build_android_module_release.py --enforce-lockfile
+
+      - name: Upload Android artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: operit2-android-${{ github.sha }}
+          path: tools/release/dist/operit2-app-android-arm64-v8a-*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android module artifact
+        if: always() && inputs.build_module
+        uses: actions/upload-artifact@v4
+        with:
+          name: operit2-android-module-${{ github.sha }}
+          path: tools/release/dist/operit2-module-android-arm64-v8a-*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Save cargo cache
+        if: always() && !cancelled() && steps.cargo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/flutter/native/operit-flutter-bridge/target
+          key: operit-cargo-${{ runner.os }}-v1
+
+      - name: Save Gradle cache
+        if: always() && !cancelled() && steps.gradle-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: operit-gradle-${{ runner.os }}-v1
+ } | Select-Object -First 1
+          }
+          if (-not $gcc) { throw 'mingw gcc not found' }
+          $bin = $gcc.DirectoryName
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $env:Path = "$bin;$env:Path"
+          & $gcc.FullName --version | Select-Object -First 1
 
       - name: Install Android build toolchain
         shell: pwsh
