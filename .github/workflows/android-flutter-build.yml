@@ -436,6 +436,16 @@ jobs:
           Write-Host "nasm:  $((Get-Command nasm  -ErrorAction SilentlyContinue).Source)"
           Write-Host "ninja: $((Get-Command ninja -ErrorAction SilentlyContinue).Source)"
           Write-Host "perl:  $((Get-Command perl  -ErrorAction SilentlyContinue).Source)"
+          if (-not (Get-Command perl -ErrorAction SilentlyContinue)) {
+            $perlCand = @("$env:ProgramFiles\Git\usr\bin\perl.exe", "$env:ProgramFiles\Git\mingw64\bin\perl.exe", "C:\Strawberry\perl\bin\perl.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if ($perlCand) {
+              $perlDir = Split-Path -Parent $perlCand
+              "PATH=$env:PATH;$perlDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+              Write-Host "perl exposed via PATH: $perlCand"
+            } else {
+              Write-Host "WARN: perl not found; BoringSSL Android build may need it"
+            }
+          }
       - name: Install Emscripten
         uses: mymindstorm/setup-emsdk@v14
         with:
