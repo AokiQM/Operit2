@@ -90,6 +90,8 @@ struct AndroidTerminalState {
     sessionNameToId: BTreeMap<String, String>,
     hiddenExecutorKeyToSessionId: BTreeMap<String, String>,
     ptySessions: BTreeMap<String, AndroidPtySession>,
+    /// Physical resources mounted for VFS working directories, keyed by their VFS address.
+    documentWorkingDirectories: BTreeMap<String, String>,
 }
 
 struct AndroidPtySession {
@@ -442,9 +444,18 @@ impl TerminalHost for AndroidTerminalHost {
                 let directory = resolveHostDirectory(workingDir)?;
                 let transport = crate::terminal_privilege::privileges()?.select()?;
                 let internalRoot = requiredAndroidRuntimePath("OPERIT_ANDROID_INTERNAL_ROOT")?;
-                Ok(androidSystemShellWorkingDirectory(
+                let documentPath = {
+                    let state = self.lockState()?;
+                    state
+                        .documentWorkingDirectories
+                        .get(&directory)
+                        .or_else(|| state.documentWorkingDirectories.get(workingDir))
+                        .cloned()
+                };
+                Ok(androidSystemShellDirectory(
                     &transport,
                     &directory,
+                    documentPath.as_deref(),
                     &internalRoot,
                 ))
             }
@@ -1365,8 +1376,16 @@ fn androidProfileRootfs(profile: &operit_host_api::TerminalProfile) -> HostResul
         (PROOT_TERMINAL, None) => requiredAndroidRuntimePath("OPERIT_ANDROID_ROOTFS_DIR")?.canonicalize()?,
         _ => return Err(HostError::new("Android chroot requires an absolute rootfs directory")),
     };
-    if rootfs.parent().is_none() || !rootfs.join("bin/bash").is_file() {
+    // REKINDLE: is_file() folds stat failures into false. Only a real ENOENT means the
+    // shell is genuinely absent; a transient ENOTCONN must not masquerade as a bad rootfs.
+    let shell = rootfs.join("bin/bash");
+    if rootfs.parent().is_none() {
         return Err(HostError::new("Android Linux rootfs must contain /bin/bash"));
+    }
+    if let Err(error) = std::fs::metadata(&shell) {
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            return Err(HostError::new("Android Linux rootfs must contain /bin/bash"));
+        }
     }
     Ok(rootfs)
 }
@@ -1418,8 +1437,14 @@ fn androidProfileMounts(profile: &operit_host_api::TerminalProfile) -> HostResul
             mounts.iter().any(|other| other.target != mount.target && target.starts_with(&other.target)) {
             return Err(HostError::new(format!("Overlapping terminal mount target: {}", mount.target)));
         }
-        if profile.terminal == PROOT_TERMINAL && !source.is_dir() {
-            return Err(HostError::new(format!("PRoot mount source is not an accessible directory: {}", mount.source)));
+        // REKINDLE: is_dir() hides stat failures as false. Reject only a confirmed
+        // ENOENT; an unreadable-but-present directory is left to the mount step.
+        if profile.terminal == PROOT_TERMINAL {
+            if let Err(error) = std::fs::metadata(source) {
+                if error.raw_os_error() == Some(libc::ENOENT) {
+                    return Err(HostError::new(format!("PRoot mount source is not an accessible directory: {}", mount.source)));
+                }
+            }
         }
     }
     Ok(mounts)
@@ -1684,6 +1709,78 @@ fn androidSystemShellWorkingDirectory(
     }
 }
 
+/// Resolves a document-backed VFS directory to a real Android system-shell directory.
+fn androidSystemShellDirectory(
+    transport: &crate::terminal_privilege::ShellTransport,
+    directory: &str,
+    documentPath: Option<&str>,
+    internalRoot: &Path,
+) -> String {
+    let resolved = androidSystemShellWorkingDirectory(transport, directory, internalRoot);
+    if !resolved.starts_with("/virtual/") && !resolved.starts_with("/mnt/") {
+        return resolved;
+    }
+    if let Some(real) = documentPath.and_then(androidDocumentRealDirectory) {
+        return real;
+    }
+    if *transport == crate::terminal_privilege::ShellTransport::Shizuku {
+        "/".to_string()
+    } else {
+        internalRoot.to_string_lossy().into_owned()
+    }
+}
+
+/// Maps an external-storage document tree resource onto its real Android path.
+fn androidDocumentRealDirectory(resource: &str) -> Option<String> {
+    let encoded = resource.strip_prefix("operit-resource:")?;
+    let value: serde_json::Value = serde_json::from_str(encoded).ok()?;
+    if value.get("backend")?.as_str()? != "android_documents" {
+        return None;
+    }
+    let root = value.get("root")?.as_str()?;
+    let relative = value.get("path").and_then(serde_json::Value::as_str).unwrap_or("");
+    let tree = root.split_once("/tree/")?.1;
+    let documentId = percentDecode(tree.split('/').next().unwrap_or(tree));
+    let (volume, directory) = documentId.split_once(':')?;
+    if volume != "primary" {
+        return None;
+    }
+    let mut path = String::from("/storage/emulated/0");
+    for part in [directory, relative].into_iter().filter(|part| !part.is_empty()) {
+        path.push('/');
+        path.push_str(part.trim_matches('/'));
+    }
+    Some(path)
+}
+
+/// Decodes percent escapes in a document identifier without touching non-ASCII bytes.
+fn percentDecode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hexDigit(bytes[index + 1]), hexDigit(bytes[index + 2])) {
+                output.push((high << 4) | low);
+                index += 3;
+                continue;
+            }
+        }
+        output.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&output).into_owned()
+}
+
+fn hexDigit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 /// Builds the selected persistent shell with literal argv and transport-specific paths.
 fn buildAndroidSystemShellCommand(
     transport: crate::terminal_privilege::ShellTransport,
@@ -1762,9 +1859,14 @@ fn buildAndroidSystemShellProcess(
     } else {
         ""
     };
+    let fallbackDirectory = match transport {
+        ShellTransport::Shizuku => "/".to_string(),
+        _ => internalRoot.to_string_lossy().into_owned(),
+    };
     let script = format!(
-        "{guard}{exports}; cd {} || exit; {commandText}",
-        quoteAndroidShellArgument(&startDirectory)
+        "{guard}{exports}; cd {} 2>/dev/null || cd {} 2>/dev/null || cd /; {commandText}",
+        quoteAndroidShellArgument(&startDirectory),
+        quoteAndroidShellArgument(&fallbackDirectory),
     );
     let argv = match &transport {
         ShellTransport::Root(arguments) => {
@@ -2659,6 +2761,54 @@ mod tests {
         ).unwrap(), vfs);
     }
 
+    /// Resolves document working directories into the real Android system-shell namespace.
+    #[test]
+    fn document_working_directory_resolves_for_android_system_shell() {
+        let resource = document_resource();
+        assert_eq!(
+            androidDocumentRealDirectory(&resource).as_deref(),
+            Some("/storage/emulated/0/Projects/项目 with spaces"),
+        );
+        let expected = "/storage/emulated/0/Projects/项目 with spaces";
+        let document = "/virtual/android/documents/id/项目 with spaces";
+        assert_eq!(
+            androidSystemShellDirectory(
+                &crate::terminal_privilege::ShellTransport::App,
+                document,
+                Some(&resource),
+                Path::new("/private/app"),
+            ),
+            expected,
+        );
+        assert_eq!(
+            androidSystemShellDirectory(
+                &crate::terminal_privilege::ShellTransport::App,
+                "/virtual/android/documents/id/unmapped",
+                None,
+                Path::new("/private/app"),
+            ),
+            "/private/app",
+        );
+        assert_eq!(
+            androidSystemShellDirectory(
+                &crate::terminal_privilege::ShellTransport::Shizuku,
+                "/virtual/android/documents/id/unmapped",
+                None,
+                Path::new("/private/app"),
+            ),
+            "/",
+        );
+        assert_eq!(
+            androidSystemShellDirectory(
+                &crate::terminal_privilege::ShellTransport::App,
+                "/storage/emulated/0/工作区",
+                None,
+                Path::new("/private/app"),
+            ),
+            "/storage/emulated/0/工作区",
+        );
+    }
+
     /// Native and explicit guest paths do not require resource registration.
     #[test]
     fn native_and_guest_directories_do_not_call_document_provider() {
@@ -2774,7 +2924,7 @@ mod tests {
         assert!(command.argv[2]
             .to_str()
             .unwrap()
-            .contains("cd '/private/app/a'\\''b; touch bad' || exit;"));
+            .contains("cd '/private/app/a'\\''b; touch bad' 2>/dev/null || cd '/private/app' 2>/dev/null || cd /;"));
         assert_eq!(command.argv[0].to_str().unwrap(), "/system/bin/sh");
         assert_eq!(quoteAndroidShellArgument("$(id)"), "'$(id)'");
     }
