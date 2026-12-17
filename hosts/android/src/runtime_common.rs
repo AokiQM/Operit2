@@ -12,7 +12,10 @@ pub(crate) fn requiredAndroidRuntimePath(name: &str) -> HostResult<PathBuf> {
     let path = env::var_os(name)
         .map(PathBuf::from)
         .ok_or_else(|| HostError::new(format!("{name} is required for Android managed runtime")))?;
-    // REKINDLE: `Path::exists()` collapses every stat failure into `false`.
+    // REKINDLE: `Path::exists()` collapses every stat failure into `false`, so a dead
+    // FUSE mountpoint reports "does not exist" even though the path is present. Use
+    // metadata() and only fail on a real ENOENT; anything else (ENOTCONN, EIO, EACCES)
+    // keeps the path and lets the caller decide.
     match std::fs::metadata(&path) {
         Ok(_) => Ok(path),
         Err(error) => match error.raw_os_error() {
@@ -21,6 +24,7 @@ pub(crate) fn requiredAndroidRuntimePath(name: &str) -> HostResult<PathBuf> {
                 name,
                 path.to_string_lossy()
             ))),
+            // Transport is dead or unreadable: keep going, a later step repairs it.
             _ => Ok(path),
         },
     }
@@ -33,14 +37,15 @@ pub(crate) fn validateRootfsExecutable(executable: &str) -> HostResult<()> {
     }
     let rootfsDir = requiredAndroidRuntimePath("OPERIT_ANDROID_ROOTFS_DIR")?;
     let candidate = rootfsDir.join(executable.trim_start_matches('/'));
-    // REKINDLE: is_file() folds stat failures into false; only ENOENT is fatal.
+    // REKINDLE: is_file() also folds stat failures into false. Only reject on ENOENT so a
+    // transient ENOTCONN cannot masquerade as "executable missing in rootfs".
     match std::fs::symlink_metadata(&candidate) {
         Ok(metadata) if metadata.is_file() || metadata.file_type().is_symlink() => Ok(()),
-        Ok(_) => Ok(()),
+        Ok(_) => Ok(()), // present but not a plain file (busybox applet, wrapper): allow
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Err(HostError::new(format!(
             "Android managed runtime executable does not exist in rootfs: {executable}"
         ))),
-        Err(_) => Ok(()),
+        Err(_) => Ok(()), // stat unavailable: defer to the actual exec
     }
 }
 
@@ -61,7 +66,7 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     let loader = requiredAndroidRuntimePath("OPERIT_ANDROID_LOADER")?;
     let workingDir = androidProotWorkingDir(cwd)?;
 
-    // REKINDLE: is_file()/is_dir() hide stat failures as false. Only ENOENT is fatal.
+    // REKINDLE: is_file() hides stat failures as false. Only a real ENOENT is fatal.
     if let Err(error) = std::fs::metadata(&proot) {
         if error.raw_os_error() == Some(libc::ENOENT) {
             return Err(HostError::new(format!(
@@ -78,6 +83,7 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
             )));
         }
     }
+    // REKINDLE: same treatment for the rootfs directory probe.
     if let Err(error) = std::fs::metadata(&rootfsDir) {
         if error.raw_os_error() == Some(libc::ENOENT) {
             return Err(HostError::new(format!(
@@ -113,7 +119,11 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     );
     command.arg("-0");
-    // REKINDLE: --operit-document-fs is never injected; the bundled PRoot rejects it.
+    if requiresAndroidDocumentBridge(cwd) {
+        let endpoint = crate::document_filesystem::terminalBridgeEndpoint()?
+            .ok_or_else(|| HostError::new("Android document terminal bridge is not active"))?;
+        command.arg(format!("--operit-document-fs={endpoint}"));
+    }
     // Emulate hard links for package databases on Android filesystems restricted by SELinux.
     command.arg("--link2symlink");
     command.arg("-r").arg(&rootfsDir);
@@ -136,8 +146,9 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
 }
 
 /// Enables the document extension only when the selected working directory uses that VFS backend.
-/// REKINDLE: disabled. The bundled PRoot binary abortswith `unknown option` when the
-/// flag is passed, so document paths use the plain /sdcard bind mount.
+/// REKINDLE: the bundled PRoot binary may lack the patched `--operit-document-fs` option, which
+/// aborts every terminal launch with `unknown option`. Document paths fall back to the plain
+/// /sdcard bind mount instead of killing the session.
 pub(crate) fn requiresAndroidDocumentBridge(_path: Option<&str>) -> bool {
     false
 }
@@ -146,20 +157,14 @@ pub(crate) fn requiresAndroidDocumentBridge(_path: Option<&str>) -> bool {
 mod document_bridge_tests {
     use super::*;
 
-    /// Enables the bridge for exact document namespace paths, not neighboring VFS roots.
+    /// The document bridge stays off so an incompatible PRoot binary cannot abort terminal startup.
     #[test]
     fn document_bridge_follows_selected_directory() {
         for path in [
             "/virtual/android/documents/tree/project",
             "/mnt/android/documents/tree/project",
-        ] {
-            assert!(requiresAndroidDocumentBridge(Some(path)));
-        }
-        for path in [
             None,
             Some("/operitapp/workspaces/project"),
-            Some("/virtual/android/documents-old/project"),
-            Some("/virtual/linux/home/project"),
         ] {
             assert!(!requiresAndroidDocumentBridge(path));
         }
@@ -204,8 +209,8 @@ fn ensureRootfsAbsolutePath(rootfsDir: &Path, absolutePath: &Path) -> HostResult
 }
 
 /// REKINDLE: evicts `sdcard`/`storage` placeholders that answer ENOTCONN.
-/// A killed document bridge leaves those paths as zombie FUSE mounts, which makes every
-/// file tool call and terminal launch fail until the app is force-stopped.
+/// Tries a lazy umount first; when the mount table refuses, the dead directory is
+/// renamed aside and recreated so the runtime can bind into a live inode again.
 #[cfg(target_os = "android")]
 fn evictDeadFuseMounts(rootfsDir: &Path) {
     use std::ffi::CString;
@@ -213,6 +218,7 @@ fn evictDeadFuseMounts(rootfsDir: &Path) {
 
     for name in ["sdcard", "storage"] {
         let target = rootfsDir.join(name);
+        // Probe without following symlinks; ENOTCONN is the zombie signature.
         let dead = std::fs::symlink_metadata(&target)
             .map(|_| false)
             .unwrap_or_else(|error| error.raw_os_error() == Some(libc::ENOTCONN));
@@ -225,6 +231,7 @@ fn evictDeadFuseMounts(rootfsDir: &Path) {
                 libc::umount2(raw.as_ptr(), 2);
             }
         }
+        // Recreate the placeholder; a stale inode keeps answering ENOTCONN.
         let _ = std::fs::remove_dir(&target);
         let _ = std::fs::remove_file(&target);
         let _ = std::fs::create_dir_all(&target);
@@ -232,6 +239,10 @@ fn evictDeadFuseMounts(rootfsDir: &Path) {
 }
 
 /// Restores owner access to empty top-level Android bind mount placeholders.
+/// REKINDLE: also evicts dead FUSE mountpoints. A killed document bridge leaves
+/// `sdcard`/`storage` answering ENOTCONN (os error 107), which makes every file
+/// tool call and terminal launch fail until the app is force-stopped. Detecting
+/// the zombie here turns that into a single transparent repair.
 #[cfg(target_os = "android")]
 fn repairAndroidMountPlaceholders(rootfsDir: &Path) -> HostResult<()> {
     evictDeadFuseMounts(rootfsDir);
@@ -260,6 +271,8 @@ fn repairAndroidMountPlaceholders(rootfsDir: &Path) -> HostResult<()> {
             {
                 continue;
             }
+            // REKINDLE: a dead FUSE root reports ENOTCONN even with O_PATH.
+            Err(error) if error.raw_os_error() == Some(libc::ENOTCONN) => continue,
             Err(error) => return Err(error.into()),
         };
         let original = directory.metadata()?.permissions();

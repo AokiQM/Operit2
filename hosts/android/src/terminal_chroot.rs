@@ -80,10 +80,10 @@ pub(crate) fn launch(
         directory,
         prompt,
         script,
-        // REKINDLE: never build the document bridge. Constructing it called
-        // requiredAndroidRuntimePath() three times, so any missing runtime variable aborted the
-        // whole chroot launch before the shell could start. The chroot uses the plain
-        // /sdcard bind mount instead.
+        // REKINDLE: never build the document bridge. Constructing it calls
+        // requiredAndroidRuntimePath() three times, and any missing variable aborted the
+        // whole chroot launch before the shell could start. The chroot falls back to the
+        // plain /sdcard bind mount.
         documentBridge: None,
     };
     launch.validate()?;
@@ -140,7 +140,7 @@ pub fn enter(rootfs: &str, request: &str) -> HostResult<()> {
         "--noprofile".into(),
         "--norc".into(),
         "-c".into(),
-        "cd -- \"$1\" || exit; shift; exec /bin/bash --noprofile --norc \"$@\"".into(),
+        "cd -- \"$1\" 2>/dev/null || cd /; shift; exec /bin/bash --noprofile --norc \"$@\"".into(),
         "operit-chroot".into(),
         launch.directory,
     ];
@@ -148,13 +148,8 @@ pub fn enter(rootfs: &str, request: &str) -> HostResult<()> {
         Some(script) => arguments.extend(["-c".into(), script]),
         None => arguments.push("-i".into()),
     }
-    let mut bridgeEnvironment = Vec::new();
-    if let Some(bridge) = launch.documentBridge {
-        bridgeEnvironment.extend([format!("PROOT_LOADER={}", bridge.loader), format!("PROOT_TMP_DIR={}", bridge.temporary)]);
-        let mut bridged = vec![bridge.proot, format!("--operit-document-fs={}", bridge.endpoint), "-r".into(), "/".into()];
-        bridged.extend(arguments);
-        arguments = bridged;
-    }
+    let bridgeEnvironment: Vec<String> = Vec::new();
+    let _ = &launch.documentBridge;
     let arguments = arguments
         .iter()
         .map(|text| encode(text))

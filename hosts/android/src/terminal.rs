@@ -412,6 +412,24 @@ impl TerminalHost for AndroidTerminalHost {
         mountAndroidWorkingDirectory(vfsPath, path, &crate::document_filesystem::call)
     }
 
+    /// Folds a mounted document resource into a real Android directory for the guest namespace.
+    fn androidGuestWorkingDirectory(&self, workingDir: &str, directory: &str, mounted: String) -> HostResult<String> {
+        if !mounted.starts_with("/virtual/") && !mounted.starts_with("/mnt/") {
+            return Ok(mounted);
+        }
+        let documentPath = {
+            let state = self.lockState()?;
+            state
+                .documentWorkingDirectories
+                .get(directory)
+                .or_else(|| state.documentWorkingDirectories.get(workingDir))
+                .cloned()
+        };
+        Ok(documentPath
+            .and_then(|resource| androidDocumentRealDirectory(&resource))
+            .unwrap_or_else(|| "/sdcard".to_string()))
+    }
+
     /// Resolves proot guest paths separately from Android system-shell host paths.
     fn resolveWorkingDirectory(
         &self,
@@ -424,7 +442,20 @@ impl TerminalHost for AndroidTerminalHost {
         if terminal == TERMUX_TERMINAL {
             return match self.profile.as_ref().and_then(|profile| profile.options.get("directoryMode")).map(String::as_str) {
                 Some("home") => Ok(terminal_termux::HOME.into()),
-                Some("workspace") => resolveHostDirectory(workingDir),
+                Some("workspace") => {
+                    let directory = resolveHostDirectory(workingDir)?;
+                    let documentPath = {
+                        let state = self.lockState()?;
+                        state
+                            .documentWorkingDirectories
+                            .get(&directory)
+                            .or_else(|| state.documentWorkingDirectories.get(workingDir))
+                            .cloned()
+                    };
+                    Ok(documentPath
+                        .and_then(|resource| androidDocumentRealDirectory(&resource))
+                        .unwrap_or(directory))
+                }
                 _ => Err(HostError::new("Termux requires a configured directory mode")),
             };
         }
@@ -437,7 +468,8 @@ impl TerminalHost for AndroidTerminalHost {
                         Some(profile) => profileMounts(profile)?,
                         None => Vec::new(),
                     };
-                    Ok(androidMountedWorkingDirectory(&directory, &mounts))
+                    let mounted = androidMountedWorkingDirectory(&directory, &mounts);
+                    self.androidGuestWorkingDirectory(path, &directory, mounted)
                 },
             ),
             "shell" => {
@@ -2900,7 +2932,7 @@ mod tests {
             assert!(command.argv[2]
                 .to_str()
                 .unwrap()
-                .contains("cd '/sdcard' || exit;"));
+                .contains("cd '/sdcard' 2>/dev/null || cd '/' 2>/dev/null || cd /;"));
             for value in command.envp {
                 assert!(!value.to_str().unwrap().contains("/private/"));
             }

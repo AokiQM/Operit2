@@ -581,7 +581,7 @@ fn createVrootShell(runtime: &OhosVrootRuntime) -> HostResult<NativePtyTerminalH
     NativePtyTerminalHost::customShell(NativePtyShellCommand {
         program: "/bin/sh".into(),
         arguments: vec!["-c".into(),
-            "cd \"$OPERIT_OHOS_HOST_WORKING_DIR\" || exit; exec /bin/sh \"$@\"".into(),
+            "cd \"$OPERIT_OHOS_HOST_WORKING_DIR\" 2>/dev/null || cd /; exec /bin/sh \"$@\"".into(),
             "operit-shell".into(), "-i".into()],
         description: "OpenHarmony embedded Linux shell".into(),
         processWorkingDirectory: "/".into(),

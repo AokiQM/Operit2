@@ -85,7 +85,10 @@ def run(data, control, rows, cols, prompt, directory, mode, command, document_br
     if child == 0:
         try:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-            os.chdir(os.environ["HOME"] if document_bridge else directory)
+            try:
+                os.chdir(os.environ["HOME"] if document_bridge else directory)
+            except OSError:
+                os.chdir(os.environ["HOME"])
             os.environ["TERM"] = "xterm-256color"
             if prompt:
                 os.environ.update(PROMPT_COMMAND=prompt, PS1="$PWD $ ")
