@@ -16,7 +16,10 @@ let database: Promise<Storage.ObjectDatabase> | null = null;
 
 /** Opens the same host-backed package database in tools, the retained owner, and UI contexts. */
 function openDatabase(): Promise<Storage.ObjectDatabase> {
-  if (database === null) database = Tools.Storage.objects.open({ path: ToolPkg.getSpaceDataDir() + "/subagents.sqlite" });
+  if (database === null) {
+    database = Tools.Storage.objects.open({ path: ToolPkg.getSpaceDataDir() + "/subagents.sqlite" })
+      .catch(error => { database = null; throw error; });
+  }
   return database;
 }
 
@@ -81,7 +84,7 @@ export class Repository implements AgentRepository {
       ]);
       this.committed.set(agent.id, summary(agent));
     });
-    this.writes = pending;
+    this.writes = pending.catch(() => {});
     return pending;
   }
 }

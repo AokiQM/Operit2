@@ -237,7 +237,7 @@ export class AgentManager {
     const done = new Promise<Agent>((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
     const execution: Execution = { agentId: agent.id, runNumber: agent.runNumber, settled: false, failure: null, done };
     this.executions.set(agent.id, execution);
-    void this.execute(execution).then(resolveDone, rejectDone);
+    void this.execute(execution).then(resolveDone, error => { execution.settled = true; rejectDone(error); });
     void done.catch(error => {
       this.failWaiters(execution, error);
       this.reportError(error);

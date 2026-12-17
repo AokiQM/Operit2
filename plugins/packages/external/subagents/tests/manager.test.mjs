@@ -416,3 +416,22 @@ test('recovery fence persists across a manager restart', async () => {
   await assert.rejects(restarted.spawn({},agent.id),/parent subagent/);
   await assert.rejects(restarted.request('send',{agentId:agent.id,message:'new work',interrupt:false}),/closed/);
 });
+
+/** Current super_admin receipts identify exactly child-scoped sessions and admission diagnostics. */
+test('idle cleanup and diagnostics follow the current super_admin terminal contract', async () => {
+  const h = harness(); const agent = await h.spawn();
+  const receipt = (id, tool, value, status = 'success') => ({...part(id, 'tool_result', status === 'error' ? value : JSON.stringify(value)), toolName: tool, attributes: {status}});
+  const sessionName = `super_admin_default_session_dev_${agent.id}`;
+  const parts = [
+    receipt('open', 'super_admin:terminal_open', {sessionId: 'live', sessionName}),
+    receipt('foreign', 'super_admin:terminal_open', {sessionId: 'foreign', sessionName: 'super_admin_default_session_dev_other'}),
+    receipt('oneshot', 'super_admin:terminal', {sessionId: 'auto', exitCode: 0}),
+    receipt('exhausted', 'super_admin:terminal', '<error>Host service admission capacity exhausted: operit-pty-reader</error>', 'error'),
+  ];
+  h.chat.latest(agent.id).observation.emit({type: 'part', chatId: agent.id, messageTimestamp: 20, revision: 1, parts});
+  await flush();
+  assert.deepEqual(copy((await h.request('list')).agents[0].diagnostics), ['terminal_capacity_exhausted']);
+  h.chat.complete(agent.id); await h.request('wait', {agentIds: [agent.id], timeoutMs: 1000}); await flush();
+  assert.deepEqual(copy(await h.request('release_idle_terminals', {agentId: agent.id})), {closed: ['live'], retained: []});
+  assert.deepEqual(h.chat.idleTerminalCloses, [{sessionId: 'live', sessionName}]);
+});

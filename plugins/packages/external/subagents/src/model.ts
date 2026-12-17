@@ -108,10 +108,12 @@ export function summary(agent: Agent): AgentSummary {
   // agent's prose or retaining evidence removed by a later message revision.
   const exhausted = messages.some(message => message.parts.some(part =>
     part.kind === "tool_result" && part.attributes.status === "error" &&
-    (part.toolName === "super_admin:bash" || part.toolName === "super_admin:zsh" ||
+    part.toolName !== null &&
+    (part.toolName === "super_admin:terminal" || part.toolName === "super_admin:terminal_open" ||
+      part.toolName === "super_admin:bash" || part.toolName === "super_admin:zsh" ||
       part.toolName === "super_admin:shell" || part.toolName === "super_admin:powershell" ||
       part.toolName === "create_terminal_session") &&
-    /^<error>Host service capacity exhausted: [^<]+<\/error>$/.test(part.content.trim())
+    /^<error>Host service (?:admission )?capacity exhausted: [^<]+<\/error>$/.test(part.content.trim())
   ));
   return exhausted ? { ...value, diagnostics: ["terminal_capacity_exhausted"] } : value;
 }
